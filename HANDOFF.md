@@ -1,6 +1,6 @@
 # Heartly — start here
 
-Last updated: **22 November 2026**, Europe/Bucharest.
+Last updated: **6 November 2026**, Europe/Bucharest.
 
 This is the production Heartly app, including **Little Home**, a shared cat game. Read this file, `docs/PET-GAME.md`, and `docs/OPERATIONS.md` before changing it. Older prototype notes may describe behavior that no longer exists.
 
@@ -68,11 +68,3 @@ Pet action worker: version 7. Pet notification worker: version 3. Shared pet con
 ## Screen fixes — 6 November 2026
 
 Fixed the seven confirmed screen-audit findings and pet wording/supply guidance. Date/time choices now persist per device and format date-bearing UI/new messages; legacy preformatted records remain readable unchanged. Favourites start empty on fresh state, without modifying saved favourites. Economy unchanged. New regression: scripts/test-screen-fixes.cjs. Pet-action deployed version 8 (JWT verification retained). No schema migration, reset or backup-format change.
-
-
-## Sync and Little Home fixes — 22 November 2026
-
-- **No more "Another device changed the same information" warning.** Both partners edit the shared row, so same-field edits are now reconciled instead of blocked: lists combine by id (deletions kept), counters (`ptsVal`, `totalPtsEarned`, `total*`, `*GamesPlayed`, `*LifetimeScore`) add both devices' changes, streaks/best scores/`lastOpenDate` keep the higher value, anything else keeps the saving device's value. Rules live in `js/state-merge.js` and, identically, in `public.heartly_merge_json` (`supabase/sql/merge-conflict-resolution.sql`, applied as `merge_conflict_resolution`). Keep the two in sync. The only remaining `SAVE_CONFLICT` is "points already spent on another device" (balance would go negative); the app then silently archives the local copy (`heartly_conflict_archive`), reloads the cloud save and shows a short toast. The banner and its blocking `_syncConflict` state were removed; a conflict copy left by the old version is archived on load.
-- **Little Home "Load failed" / "could not sync your points".** `js/pet-bridge.js` now resends a pet command up to four times on network failures (safe: commands are idempotent through server receipts), shows a plain message if it still fails, ignores a leftover pending command older than two minutes instead of replaying it over the new tap, and retries the pre-purchase points sync instead of failing on the first busy moment. The sticky conflict state used to make every purchase fail.
-- Fixed `explorePinned` never being declared (pinning an Explore letter threw a ReferenceError).
-- Tests updated for the new behavior: `test-audit-fixes.cjs`, `test-app-saves.cjs`, `test-pet-browser.cjs`.
