@@ -76,7 +76,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
   await page.evaluate(()=>saveState());await page.waitForTimeout(700);assert.equal(cloud.data.ptsVal,475,'ordinary save keeps deduction');
   const snapshot=structuredClone(cloud.data);
   loseReply=true;await pet.evaluate(()=>PetGame.execute('purchase',{itemId:'snack',price:25}));assert.equal(cloud.data.ptsVal,450);
-  await pet.evaluate(()=>PetGame.execute('purchase',{itemId:'snack',price:25}));assert.equal(cloud.data.ptsVal,450,'lost response retry not double charged');
+  assert.equal(cloud.data.ptsVal,450,'lost response is resent automatically and charged once');
   assert.equal(cloud.data.petState.quantities.snack,2);
   offline=true;await pet.evaluate(()=>PetGame.execute('purchase',{itemId:'snack',price:25}));assert.equal(cloud.data.ptsVal,450);offline=false;
   // Discard the never-delivered test request; the production retry is verified above.

@@ -28,6 +28,7 @@ var relationshipTimeline = []; // [{id, ico, title, sub, date, badge, style}] �
 var updatesLog = []; // [{version, dateLabel, items:[string]}] — Robert-authored, real changelog shown in Logs
 
 // Letters & content
+var explorePinned = null; // {cat, idx} — letter pinned to the top of Explore (this session; was never declared, so pinning threw a ReferenceError)
 var sentLetters = [];
 var currentLetterType = 'note';
 var homeLettersData = [];

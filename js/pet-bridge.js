@@ -3,6 +3,32 @@
   'use strict';
   let busy=false,offset=0,returnFocus=null;
   const notify=()=>window.dispatchEvent(new Event('heartly-pet-state'));
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  // Phones drop requests when the signal wavers ("Load failed"). Pet commands carry a unique id and the server keeps receipts,
+  // so resending the same command is safe: it is applied once.
+  const isNetworkFailure=error=>error instanceof TypeError||error?.name==='TimeoutError'||error?.name==='AbortError'||/load failed|failed to fetch|network/i.test(error?.message||'');
+  async function sendPetAction(request,token){
+    let last;
+    for(let attempt=0;attempt<4;attempt++){
+      if(attempt)await sleep(700*attempt);
+      try{
+        const response=await fetch(SUPABASE_URL+'/functions/v1/pet-action',{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_KEY,Authorization:'Bearer '+token},body:JSON.stringify(request),signal:AbortSignal.timeout(15000)});
+        if(response.status>=500&&attempt<3){last=Error('Heartly is busy.');continue;}
+        return response;
+      }catch(error){if(!isNetworkFailure(error))throw error;last=error;}
+    }
+    throw Error('Could not reach Heartly. Check your connection and try again.');
+  }
+  // Make sure points earned on this device are in the cloud before spending them.
+  async function syncPointsBeforePurchase(){
+    for(let attempt=0;attempt<4;attempt++){
+      const deadline=Date.now()+10000;
+      while(_isPushing&&Date.now()<deadline)await sleep(50);
+      if(!_isPushing&&await saveState(true)===true)return true;
+      await sleep(400*(attempt+1));
+    }
+    return false;
+  }
   window.petCloudAcknowledged=function(data){
     if((data.petState?.revision||0)<(petState?.revision||0))return;
     // Account for pet purchases made while this device was saving another feature.
@@ -26,16 +52,16 @@
       try{
         const token=await window.HeartlyAuth.token();
         if(command.kind==='purchase'){
-          const deadline=Date.now()+10000;
-          while(_isPushing && Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
-          if(_isPushing || await saveState(true)!==true)throw Error('Heartly could not sync your points. Please try again.');
+          if(!await syncPointsBeforePurchase())throw Error('Heartly could not sync your points. Please try again.');
         }
         const pendingKey='heartly_pet_pending_action';
-        const pending=JSON.parse(localStorage.getItem(pendingKey)||'null');
+        let pending=JSON.parse(localStorage.getItem(pendingKey)||'null');
+        // A leftover request from an interrupted session must not replace what was just tapped.
+        if(pending&&Date.now()-Number(String(pending.command?.id||'').split('_')[0])>120000){localStorage.removeItem(pendingKey);pending=null;}
         const request=pending||{command,configVersion};
         localStorage.setItem(pendingKey,JSON.stringify(request));
-        const response=await fetch(SUPABASE_URL+'/functions/v1/pet-action',{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_KEY,Authorization:'Bearer '+token},body:JSON.stringify(request),signal:AbortSignal.timeout(20000)});
-        const result=await response.json();
+        const response=await sendPetAction(request,token);
+        const result=await response.json().catch(()=>({error:'Heartly sent an unreadable reply. Please try again.'}));
         if(!response.ok||result.error){if(response.status<500)localStorage.removeItem(pendingKey);throw Error(result.error||'Your action could not be saved.');}
         localStorage.removeItem(pendingKey);
         offset=result.serverNow-Date.now();

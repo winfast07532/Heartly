@@ -31,15 +31,18 @@ let _pushQueued = false; // was: the actual stale stateObj — see _flushPending
 let _conflictNoticeShown=false;
 let _syncBase=null,_syncDirty=false,_editVersion=0,_syncConflict=false,_pendingStateWrite=null;
 window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;};
-function showSaveConflict(snapshot,message){
-  _syncConflict=true;
-  try{localStorage.setItem('heartly_unsynced_conflict',JSON.stringify({at:Date.now(),data:snapshot,message}));}catch(_){}
-  let box=document.getElementById('save-conflict');
-  if(!box){box=document.createElement('div');box.id='save-conflict';box.setAttribute('role','alert');box.style.cssText='position:fixed;bottom:90px;left:16px;right:16px;z-index:99999;padding:16px;border-radius:14px;background:#321727;color:white;border:1px solid #e05578;font:14px/1.5 system-ui';document.body.append(box);}
-  box.replaceChildren();const text=document.createElement('p');text.textContent='Another device changed the same information. Your local changes are kept here; cloud data was not overwritten.';
-  const download=document.createElement('button');download.textContent='Download my local copy';download.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({data:snapshot},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='heartly-unsynced-changes.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-  const refresh=document.createElement('button');refresh.textContent='Load latest cloud save';refresh.onclick=async()=>{_syncConflict=false;_syncDirty=false;_pendingStateWrite=null;_pushQueued=false;clearTimeout(_saveTimer);_lastAppliedUpdatedAt=null;try{localStorage.setItem('heartly_conflict_archive',localStorage.getItem('heartly_unsynced_conflict')||'');localStorage.removeItem('heartly_unsynced_conflict');}catch(_){}await _pullRemoteState(true);box.remove();};
-  box.append(text,download,refresh);
+// Same-field edits from two devices are merged automatically (see state-merge.js), so a real conflict is now rare:
+// only "points already spent on another device". Never block the app or show a warning: keep a private copy of
+// this device's unsynced state, reload the latest cloud save and carry on.
+function recoverFromSaveConflict(snapshot,message){
+  try{localStorage.setItem('heartly_conflict_archive',JSON.stringify({at:Date.now(),data:snapshot,message}));}catch(_){}
+  document.getElementById('save-conflict')?.remove();
+  _syncConflict=false;_pendingStateWrite=null;_pushQueued=false;
+  setTimeout(async()=>{
+    _syncDirty=false;clearTimeout(_saveTimer);_lastAppliedUpdatedAt=null;
+    await _pullRemoteState(true);
+    if(typeof T==='function')T('Updated with the latest from Heartly.');
+  },300);
 }
 
 
@@ -196,7 +199,7 @@ async function _pullRemoteState(force = false){
       console.log('[Heartly sync] pulled remote state, last updated by', data.updated_by || '(unknown)');
       _applyIncoming(data.data, data.updated_by, data.updated_at);
       _realDataConfirmed = true;
-      if(!_conflictNoticeShown){_conflictNoticeShown=true;try{const copy=JSON.parse(localStorage.getItem('heartly_unsynced_conflict')||'null');if(copy?.data)showSaveConflict(copy.data,copy.message);}catch(_){}}
+      if(!_conflictNoticeShown){_conflictNoticeShown=true;try{const copy=localStorage.getItem('heartly_unsynced_conflict');if(copy){localStorage.setItem('heartly_conflict_archive',copy);localStorage.removeItem('heartly_unsynced_conflict');}document.getElementById('save-conflict')?.remove();_syncConflict=false;}catch(_){}}
       updateSyncIndicator('synced');
       _flushPendingPushIfAny();
     } else {
@@ -328,7 +331,7 @@ async function pushRemoteState(stateObj){
   try {
     const {data:savedRow,error}=await _sb.rpc('heartly_save_state',request);
     if(error){
-      if(error.message?.includes('SAVE_CONFLICT')){_pendingStateWrite=null;showSaveConflict(getStateSnapshot(),error.message);}
+      if(error.message?.includes('SAVE_CONFLICT')){_pendingStateWrite=null;recoverFromSaveConflict(getStateSnapshot(),error.message);return false;}
       updateSyncIndicator('offline');return false;
     }
     if(!savedRow?.data)throw Error('Save response is incomplete');
@@ -336,7 +339,7 @@ async function pushRemoteState(stateObj){
     const current=getStateSnapshot();
     const newer=_editVersion!==version||JSON.stringify(request.next_data)!==JSON.stringify(stateObj);
     let display=savedRow.data;
-    if(newer){try{display=HeartlyMerge.state(request.next_data,current,savedRow.data);}catch(e){_syncBase=structuredClone(savedRow.data);showSaveConflict(current,e.message);return false;}}
+    if(newer){try{display=HeartlyMerge.state(request.next_data,current,savedRow.data);}catch(e){_syncBase=structuredClone(savedRow.data);recoverFromSaveConflict(current,e.message);return false;}}
     if((current.petState?.revision||0)>(display.petState?.revision||0)){
       display={...display,petState:current.petState,ptsVal:display.ptsVal+current.petWalletTotal-(display.petWalletTotal||0),totalPtsEarned:display.totalPtsEarned+current.petEarnedTotal-(display.petEarnedTotal||0),petWalletTotal:current.petWalletTotal,petEarnedTotal:current.petEarnedTotal,txLog:HeartlyMerge.merge([],display.txLog||[],current.txLog||[],'txLog'),ptsLog:HeartlyMerge.merge([],display.ptsLog||[],current.ptsLog||[],'ptsLog')};
     }
