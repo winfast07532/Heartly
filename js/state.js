@@ -476,6 +476,14 @@ function applyState(s){
   } catch(e){ console.warn('applyState failed:', e); }
 }
 
+// New sent letters/notes and new or edited Letter Library items get a stable id so the sync merge can match them
+// across edits. Legacy items are deliberately left without one: giving them ids on the client would make them
+// disagree with the other device's id-less copies and corrupt the merge. They are keyed by content, as before.
+function heartlyNewId(){
+  try{ return crypto.randomUUID(); }catch(_){ return 'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,10); }
+}
+window.heartlyNewId = heartlyNewId;
+
 window.saveState = saveState;
 window.loadState = loadState;
 window.applyState = applyState;

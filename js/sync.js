@@ -30,7 +30,32 @@ let _isPushing = false;
 let _pushQueued = false; // was: the actual stale stateObj — see _flushPendingPushIfAny for why that was unsafe
 let _conflictNoticeShown=false;
 let _syncBase=null,_syncDirty=false,_editVersion=0,_syncConflict=false,_pendingStateWrite=null;
-window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;};
+let _pushGeneration=0,_retryTimer=null,_retryDelay=0,_lastFailToast=0;
+const DIRTY_KEY='heartly_unsynced',BASE_KEY='heartly_sync_base';
+// Edits are flagged on disk too: if a save fails (offline, timeout) and the app is reloaded before it
+// retries, the next startup merges those edits into the cloud copy instead of overwriting them.
+window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}};
+function _persistBase(){try{localStorage.setItem(BASE_KEY,JSON.stringify(_syncBase));}catch(_){try{localStorage.removeItem(BASE_KEY);}catch(__){}}}
+function _mergeUnsyncedLocal(remote){
+  try{
+    if(localStorage.getItem(DIRTY_KEY)!=='1')return null;
+    const base=JSON.parse(localStorage.getItem(BASE_KEY)||'null'),local=JSON.parse(localStorage.getItem(LOCAL_KEY)||'null');
+    if(!base||!local)return null;
+    return HeartlyMerge.state(base,local,remote);
+  }catch(e){console.warn('[Heartly sync] could not merge unsynced local edits —',e);return null;}
+}
+// A failed save used to be swallowed until the next edit. Keep the pending request, retry with backoff and say so.
+function _handlePushFailure(message){
+  updateSyncIndicator('offline');
+  console.warn('[Heartly sync] save failed —',message);
+  _retryDelay=Math.min((_retryDelay||2500)*2,60000);
+  clearTimeout(_retryTimer);
+  _retryTimer=setTimeout(()=>{if(_syncDirty&&typeof saveState==='function')saveState(true);},_retryDelay);
+  if(typeof T==='function'&&Date.now()-_lastFailToast>60000){
+    _lastFailToast=Date.now();
+    T(String(message||'').includes('HEARTLY_REFRESH_REQUIRED')?'Please close and reopen Heartly to keep saving.':'Could not reach the cloud. Your changes are kept on this device and will retry.');
+  }
+}
 // Same-field edits from two devices are merged automatically (see state-merge.js), so a real conflict is now rare:
 // only "points already spent on another device". Never block the app or show a warning: keep a private copy of
 // this device's unsynced state, reload the latest cloud save and carry on.
@@ -176,6 +201,7 @@ async function _pullRemoteState(force = false){
   }
   _lastPullTime = Date.now();
   updateSyncIndicator('syncing');
+  const pullGeneration=_pushGeneration;
   try {
     const { data, error } = await _sb
       .from(SYNC_TABLE)
@@ -188,6 +214,11 @@ async function _pullRemoteState(force = false){
       updateSyncIndicator('offline');
       return;
     }
+
+    // A save started or finished while this download was in flight, so the row may predate it. Applying it
+    // would put the old lists (without the letter just sent) back on screen and into the local cache.
+    if(pullGeneration!==_pushGeneration||_isPushing){_lastPullTime=0;return;}
+    if(data&&data.updated_at&&_lastAppliedUpdatedAt&&Date.parse(data.updated_at)<Date.parse(_lastAppliedUpdatedAt))return;
 
     if(data && data.data){
       if(data.updated_at && data.updated_at === _lastAppliedUpdatedAt){
@@ -235,6 +266,7 @@ function _subscribeToRemote(){
         if(payload.new.updated_at && payload.new.updated_at === _lastAppliedUpdatedAt){
           return;
         }
+        if(payload.new.updated_at&&_lastAppliedUpdatedAt&&Date.parse(payload.new.updated_at)<Date.parse(_lastAppliedUpdatedAt))return;
 
         console.log('[Heartly sync] incoming remote change from', payload.new.updated_by || '(unknown)');
         updateSyncIndicator('syncing');
@@ -263,7 +295,12 @@ function _applyIncoming(dataBlob, updatedBy, updatedAt){
     const petOnly=updatedBy==='pet-game' && _realDataConfirmed && typeof window.petCloudAcknowledged==='function';
     if(petOnly){
       window.petCloudAcknowledged(dataBlob);
-    }else {applyState(dataBlob);_syncBase=structuredClone(dataBlob);if(!_realDataConfirmed)_syncDirty=false;}
+    }else {
+      const unsynced=_realDataConfirmed?null:_mergeUnsyncedLocal(dataBlob);
+      if(unsynced){applyState(unsynced);_syncBase=structuredClone(dataBlob);_syncDirty=true;_pushQueued=true;dataBlob=unsynced;}
+      else{applyState(dataBlob);_syncBase=structuredClone(dataBlob);if(!_realDataConfirmed){_syncDirty=false;try{localStorage.removeItem(DIRTY_KEY);}catch(_){}}}
+      _persistBase();
+    }
     window.dispatchEvent(new Event('heartly-pet-state'));
     if(!petOnly && typeof window.pixelArtCloudReceived === 'function') window.pixelArtCloudReceived(dataBlob.pixelArtState);
     const cached=petOnly?Object.assign(JSON.parse(localStorage.getItem(LOCAL_KEY)||'{}'),{petState,petWalletTotal,petEarnedTotal,ptsVal,totalPtsEarned}):dataBlob;
@@ -305,7 +342,8 @@ function _applyIncoming(dataBlob, updatedBy, updatedAt){
 
 // Called by state.js's saveState() every time it writes to localStorage
 async function pushRemoteState(stateObj){
-  if(!_syncReady || _applyingRemote || _syncConflict) return false;
+  if(_applyingRemote&&_syncReady){_pushQueued=true;return false;}
+  if(!_syncReady || _syncConflict) return false;
   if(!_realDataConfirmed){
     // BUG (fixed): this used to check _initialSyncCompleted, which a
     // timed-out (not actually successful) pull could also set — see
@@ -323,6 +361,7 @@ async function pushRemoteState(stateObj){
   }
   
   _isPushing = true;
+  _pushGeneration++;
   _lastPushedAt = Date.now();
   updateSyncIndicator('syncing');
   const version=_editVersion;
@@ -332,7 +371,7 @@ async function pushRemoteState(stateObj){
     const {data:savedRow,error}=await _sb.rpc('heartly_save_state',request);
     if(error){
       if(error.message?.includes('SAVE_CONFLICT')){_pendingStateWrite=null;recoverFromSaveConflict(getStateSnapshot(),error.message);return false;}
-      updateSyncIndicator('offline');return false;
+      _handlePushFailure(error.message);return false;
     }
     if(!savedRow?.data)throw Error('Save response is incomplete');
     _pendingStateWrite=null;
@@ -343,20 +382,20 @@ async function pushRemoteState(stateObj){
     if((current.petState?.revision||0)>(display.petState?.revision||0)){
       display={...display,petState:current.petState,ptsVal:display.ptsVal+current.petWalletTotal-(display.petWalletTotal||0),totalPtsEarned:display.totalPtsEarned+current.petEarnedTotal-(display.petEarnedTotal||0),petWalletTotal:current.petWalletTotal,petEarnedTotal:current.petEarnedTotal,txLog:HeartlyMerge.merge([],display.txLog||[],current.txLog||[],'txLog'),ptsLog:HeartlyMerge.merge([],display.ptsLog||[],current.ptsLog||[],'ptsLog')};
     }
-    _syncBase=structuredClone(savedRow.data);_lastAppliedUpdatedAt=savedRow.updated_at;
+    _syncBase=structuredClone(savedRow.data);_persistBase();_lastAppliedUpdatedAt=savedRow.updated_at;_retryDelay=0;clearTimeout(_retryTimer);
     _applyingRemote=true;try{applyState(display);localStorage.setItem(LOCAL_KEY,JSON.stringify(display));}finally{_applyingRemote=false;}
-    _syncDirty=newer;_pushQueued=newer;
+    _syncDirty=newer;_pushQueued=newer;if(!newer){try{localStorage.removeItem(DIRTY_KEY);}catch(_){}}
     if(typeof window.pixelArtCloudAcknowledged==='function')window.pixelArtCloudAcknowledged(savedRow.data.pixelArtState);
     window.dispatchEvent(new Event('heartly-pet-state'));
     if(typeof refreshPtsChg==='function')refreshPtsChg();if(typeof renderTxHistory==='function')renderTxHistory();
     const balance=document.getElementById('pts-display');if(balance)balance.textContent=Math.floor(ptsVal).toLocaleString();
     updateSyncIndicator('synced');return true;
   } catch(e){
-    console.warn('[Heartly sync] push error —', e);
-    updateSyncIndicator('offline');
+    _handlePushFailure(e&&e.message);
     return false;
   } finally {
     _isPushing = false;
+    _pushGeneration++;
     // Same staleness fix as _flushPendingPushIfAny: re-run saveState()
     // fresh rather than replaying the stateObj captured whenever this
     // call started queuing.

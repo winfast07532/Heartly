@@ -285,6 +285,7 @@ function _devAnnounceLetterAvailable(cat, title, body, sig){
   // Dev editor instead.
   if(typeof sentLetters !== 'undefined'){
     sentLetters.unshift({
+      id: (typeof heartlyNewId === 'function') ? heartlyNewId() : 's' + Date.now(),
       type: typeMap[cat] || 'letter',
       title, body, sig,
       date: 'Just now',
@@ -348,6 +349,8 @@ function saveDevItem(){
   // through this generic editor strip that tag off; without it the item
   // silently stops being a surprise at all.
   if(existing && existing.surpriseType) item.surpriseType = existing.surpriseType;
+  // Keep the item's id across edits; the sync merge matches items by id.
+  item.id = (existing && existing.id) || (typeof heartlyNewId === 'function' ? heartlyNewId() : undefined);
 
   if(locked){
     const typed = priceEl ? parseInt(priceEl.value) : NaN;
