@@ -74,3 +74,15 @@ Date/time display preferences are local to each device, persisted as heartly.dat
 The locked-letter preview preference controls the purchase-sheet preview; its label now explicitly says so. Background privacy blur is not screenshot blocking. Favourites do not award points. All prices, rewards and pet gains remain unchanged; only actual capped care gain is reported. Pet guide routes missing-supply actions to the shop and chooses owned supplies. Water is explicitly cosmetic. Deploy pet-action with the updated core.js; no database migration or reset is needed.
 
 Regression: scripts/test-screen-fixes.cjs plus existing app-save, pet-browser, care/play and notification suites.
+
+## Pictures in Storage (heartly-media)
+
+The photo of the day and large pixel-art grids are not stored in `couple_state` any more. The row holds
+`{"$blob":"<sha256>","n":<length>}` references; the text lives in the private bucket `heartly-media` at
+`blobs/<sha256>` (see `js/media.js`, migration `004`). Notes:
+
+- Never delete or prune objects in this bucket. `couple_state_backups` rows and the GitHub backups reference these hashes.
+- The `backup-state` function also mirrors each new blob to `blobs/<hash>.txt` in the backups repo.
+- Inline values are still accepted everywhere (old backups, old clients). The first save from a new client
+  after the update migrates an inline row automatically.
+- Test: `PLAYWRIGHT_MODULE=<path> node scripts/test-media-sync.cjs`

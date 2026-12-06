@@ -16,6 +16,10 @@ const SYNC_ROW_ID  = 'heartly-couple'; // fixed id — single shared row for the
 const SYNC_TABLE   = 'couple_state';
 const LOCAL_KEY    = 'heartly_v1'; // must match STORAGE_KEY in state.js
 
+// Big pictures travel as small references (js/media.js). If that script is missing the app still works, inline as before.
+const Media = window.HeartlyMedia || { encodeState: async s => s, decodeState: async s => s, hasInlineMedia: () => false, attach(){} };
+let _mediaMigrationTried = false;
+
 let _sb = null;
 let _channel = null;
 let _applyingRemote = false; // guard: don't re-push while applying an incoming update
@@ -36,12 +40,12 @@ const DIRTY_KEY='heartly_unsynced',BASE_KEY='heartly_sync_base';
 // retries, the next startup merges those edits into the cloud copy instead of overwriting them.
 window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}};
 function _persistBase(){try{localStorage.setItem(BASE_KEY,JSON.stringify(_syncBase));}catch(_){try{localStorage.removeItem(BASE_KEY);}catch(__){}}}
-function _mergeUnsyncedLocal(remote){
+async function _mergeUnsyncedLocal(remote){
   try{
     if(localStorage.getItem(DIRTY_KEY)!=='1')return null;
-    const base=JSON.parse(localStorage.getItem(BASE_KEY)||'null'),local=JSON.parse(localStorage.getItem(LOCAL_KEY)||'null');
-    if(!base||!local)return null;
-    return HeartlyMerge.state(base,local,remote);
+    const base=JSON.parse(localStorage.getItem(BASE_KEY)||'null'),rawLocal=JSON.parse(localStorage.getItem(LOCAL_KEY)||'null');
+    if(!base||!rawLocal)return null;
+    return HeartlyMerge.state(base,await Media.encodeState(rawLocal),remote);
   }catch(e){console.warn('[Heartly sync] could not merge unsynced local edits —',e);return null;}
 }
 // A failed save used to be swallowed until the next edit. Keep the pending request, retry with backoff and say so.
@@ -119,6 +123,7 @@ function initSync(){
     return _initPromise;
   }
   _sb = _sb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  Media.attach(_sb);
   _syncReady = true;
   console.log('[Heartly sync] initializing…');
   updateSyncIndicator('syncing');
@@ -203,6 +208,11 @@ async function _pullRemoteState(force = false){
   updateSyncIndicator('syncing');
   const pullGeneration=_pushGeneration;
   try {
+    // Idle polls only ask for the timestamp; the full row is downloaded only when it has changed.
+    if(!force&&_realDataConfirmed&&_lastAppliedUpdatedAt&&!_syncDirty&&!_isPushing){
+      const {data:head,error:headError}=await _sb.from(SYNC_TABLE).select('updated_at').eq('id',SYNC_ROW_ID).maybeSingle();
+      if(!headError&&head&&head.updated_at===_lastAppliedUpdatedAt){updateSyncIndicator('synced');_flushPendingPushIfAny();return;}
+    }
     const { data, error } = await _sb
       .from(SYNC_TABLE)
       .select('data, updated_by, updated_at')
@@ -228,8 +238,11 @@ async function _pullRemoteState(force = false){
         return; // nothing changed since we last applied this — skip (e.g. just refocused the tab)
       }
       console.log('[Heartly sync] pulled remote state, last updated by', data.updated_by || '(unknown)');
-      _applyIncoming(data.data, data.updated_by, data.updated_at);
+      const applied = await _applyIncoming(data.data, data.updated_by, data.updated_at);
+      if(!applied){updateSyncIndicator('offline');return;} // pictures could not be loaded: apply nothing, confirm nothing
       _realDataConfirmed = true;
+      // One-time migration: a row that still holds inline pictures is rewritten with references by the next save.
+      if(!_mediaMigrationTried&&Media.hasInlineMedia(data.data)){_mediaMigrationTried=true;setTimeout(()=>{if(typeof saveState==='function')saveState();},800);}
       if(!_conflictNoticeShown){_conflictNoticeShown=true;try{const copy=localStorage.getItem('heartly_unsynced_conflict');if(copy){localStorage.setItem('heartly_conflict_archive',copy);localStorage.removeItem('heartly_unsynced_conflict');}document.getElementById('save-conflict')?.remove();_syncConflict=false;}catch(_){}}
       updateSyncIndicator('synced');
       _flushPendingPushIfAny();
@@ -270,8 +283,7 @@ function _subscribeToRemote(){
 
         console.log('[Heartly sync] incoming remote change from', payload.new.updated_by || '(unknown)');
         updateSyncIndicator('syncing');
-        _applyIncoming(incoming, payload.new.updated_by, payload.new.updated_at);
-        updateSyncIndicator('synced');
+        _applyIncoming(incoming, payload.new.updated_by, payload.new.updated_at).then(ok => updateSyncIndicator(ok ? 'synced' : 'offline'));
       }
     )
     .subscribe((status, err) => {
@@ -284,26 +296,37 @@ function _subscribeToRemote(){
     });
 }
 
-function _applyIncoming(dataBlob, updatedBy, updatedAt){
-  if(_realDataConfirmed&&updatedBy!=='backup-restore'&&(_syncDirty||_isPushing||_syncConflict)&&updatedBy!=='pet-game')return;
+async function _applyIncoming(dataBlob, updatedBy, updatedAt){
+  const blocked=()=>_realDataConfirmed&&updatedBy!=='backup-restore'&&(_syncDirty||_isPushing||_syncConflict)&&updatedBy!=='pet-game';
+  if(blocked())return true;
+  const petOnly=updatedBy==='pet-game' && _realDataConfirmed && typeof window.petCloudAcknowledged==='function';
+
+  // Pictures live in Storage and are cached per device; load them first so the state is applied whole or not at all.
+  let inline=dataBlob,unsyncedWire=null;
+  if(!petOnly){
+    try{
+      unsyncedWire=_realDataConfirmed?null:await _mergeUnsyncedLocal(dataBlob);
+      inline=await Media.decodeState(unsyncedWire||dataBlob);
+    }catch(e){console.warn('[Heartly sync] could not load saved pictures —',e);return false;}
+    if(blocked())return true; // a save started while the pictures were loading
+  }
   if(updatedBy==='backup-restore'){_syncDirty=false;_syncConflict=false;_pendingStateWrite=null;document.getElementById('save-conflict')?.remove();}
 
   // Apply confirmed cloud data only when it cannot replace pending edits.
   // Pending edits are merged by the row-locked save RPC; pet deltas remain live.
   _applyingRemote = true;
   try {
-    const petOnly=updatedBy==='pet-game' && _realDataConfirmed && typeof window.petCloudAcknowledged==='function';
     if(petOnly){
       window.petCloudAcknowledged(dataBlob);
     }else {
-      const unsynced=_realDataConfirmed?null:_mergeUnsyncedLocal(dataBlob);
-      if(unsynced){applyState(unsynced);_syncBase=structuredClone(dataBlob);_syncDirty=true;_pushQueued=true;dataBlob=unsynced;}
-      else{applyState(dataBlob);_syncBase=structuredClone(dataBlob);if(!_realDataConfirmed){_syncDirty=false;try{localStorage.removeItem(DIRTY_KEY);}catch(_){}}}
+      applyState(inline);_syncBase=structuredClone(dataBlob);
+      if(unsyncedWire){_syncDirty=true;_pushQueued=true;}
+      else if(!_realDataConfirmed){_syncDirty=false;try{localStorage.removeItem(DIRTY_KEY);}catch(_){}}
       _persistBase();
     }
     window.dispatchEvent(new Event('heartly-pet-state'));
-    if(!petOnly && typeof window.pixelArtCloudReceived === 'function') window.pixelArtCloudReceived(dataBlob.pixelArtState);
-    const cached=petOnly?Object.assign(JSON.parse(localStorage.getItem(LOCAL_KEY)||'{}'),{petState,petWalletTotal,petEarnedTotal,ptsVal,totalPtsEarned}):dataBlob;
+    if(!petOnly && typeof window.pixelArtCloudReceived === 'function') window.pixelArtCloudReceived(inline.pixelArtState);
+    const cached=petOnly?Object.assign(JSON.parse(localStorage.getItem(LOCAL_KEY)||'{}'),{petState,petWalletTotal,petEarnedTotal,ptsVal,totalPtsEarned}):inline;
     localStorage.setItem(LOCAL_KEY, JSON.stringify(cached));
     if(updatedAt) _lastAppliedUpdatedAt = updatedAt;
   } catch(e){
@@ -338,6 +361,7 @@ function _applyIncoming(dataBlob, updatedBy, updatedAt){
   // small actions (marking a message read, switching tabs, etc.), this
   // fired constantly and felt like spam. The sync-dot indicator already
   // communicates live sync status quietly — no toast needed.
+  return true;
 }
 
 // Called by state.js's saveState() every time it writes to localStorage
@@ -365,9 +389,11 @@ async function pushRemoteState(stateObj){
   _lastPushedAt = Date.now();
   updateSyncIndicator('syncing');
   const version=_editVersion;
-  const request=_pendingStateWrite||{base_data:_syncBase||{},next_data:structuredClone(stateObj),request_id:crypto.randomUUID()};
-  _pendingStateWrite=request;
   try {
+    // Pictures go out as small references (js/media.js); encodeState keeps a picture inline if Storage is unreachable.
+    const wireNext=await Media.encodeState(stateObj);
+    const request=_pendingStateWrite||{base_data:_syncBase||{},next_data:structuredClone(wireNext),request_id:crypto.randomUUID()};
+    _pendingStateWrite=request;
     const {data:savedRow,error}=await _sb.rpc('heartly_save_state',request);
     if(error){
       if(error.message?.includes('SAVE_CONFLICT')){_pendingStateWrite=null;recoverFromSaveConflict(getStateSnapshot(),error.message);return false;}
@@ -375,17 +401,29 @@ async function pushRemoteState(stateObj){
     }
     if(!savedRow?.data)throw Error('Save response is incomplete');
     _pendingStateWrite=null;
-    const current=getStateSnapshot();
-    const newer=_editVersion!==version||JSON.stringify(request.next_data)!==JSON.stringify(stateObj);
-    let display=savedRow.data;
-    if(newer){try{display=HeartlyMerge.state(request.next_data,current,savedRow.data);}catch(e){_syncBase=structuredClone(savedRow.data);recoverFromSaveConflict(current,e.message);return false;}}
-    if((current.petState?.revision||0)>(display.petState?.revision||0)){
-      display={...display,petState:current.petState,ptsVal:display.ptsVal+current.petWalletTotal-(display.petWalletTotal||0),totalPtsEarned:display.totalPtsEarned+current.petEarnedTotal-(display.petEarnedTotal||0),petWalletTotal:current.petWalletTotal,petEarnedTotal:current.petEarnedTotal,txLog:HeartlyMerge.merge([],display.txLog||[],current.txLog||[],'txLog'),ptsLog:HeartlyMerge.merge([],display.ptsLog||[],current.ptsLog||[],'ptsLog')};
+    // Anything that needs a network round trip happens first; the result is applied in one synchronous step so an
+    // edit made meanwhile is never overwritten (if one slips in, the loop recomputes against the newer state).
+    let displayInline=null,savedInline=null,newer=false;
+    for(let attempt=0;attempt<3;attempt++){
+      const seen=_editVersion,current=getStateSnapshot();
+      newer=_editVersion!==version||JSON.stringify(request.next_data)!==JSON.stringify(wireNext);
+      let display=savedRow.data;
+      if(newer){try{display=HeartlyMerge.state(request.next_data,await Media.encodeState(current),savedRow.data);}catch(e){_syncBase=structuredClone(savedRow.data);_persistBase();recoverFromSaveConflict(current,e.message);return false;}}
+      if((current.petState?.revision||0)>(display.petState?.revision||0)){
+        display={...display,petState:current.petState,ptsVal:display.ptsVal+current.petWalletTotal-(display.petWalletTotal||0),totalPtsEarned:display.totalPtsEarned+current.petEarnedTotal-(display.petEarnedTotal||0),petWalletTotal:current.petWalletTotal,petEarnedTotal:current.petEarnedTotal,txLog:HeartlyMerge.merge([],display.txLog||[],current.txLog||[],'txLog'),ptsLog:HeartlyMerge.merge([],display.ptsLog||[],current.ptsLog||[],'ptsLog')};
+      }
+      try{savedInline=await Media.decodeState(savedRow.data);displayInline=display===savedRow.data?savedInline:await Media.decodeState(display);}
+      catch(e){console.warn('[Heartly sync] saved, but could not load pictures yet —',e);displayInline=null;}
+      if(_editVersion!==seen&&attempt<2)continue;
+      break;
     }
-    _syncBase=structuredClone(savedRow.data);_persistBase();_lastAppliedUpdatedAt=savedRow.updated_at;_retryDelay=0;clearTimeout(_retryTimer);
-    _applyingRemote=true;try{applyState(display);localStorage.setItem(LOCAL_KEY,JSON.stringify(display));}finally{_applyingRemote=false;}
+    _syncBase=structuredClone(savedRow.data);_persistBase();_retryDelay=0;clearTimeout(_retryTimer);
+    if(displayInline){
+      _lastAppliedUpdatedAt=savedRow.updated_at;
+      _applyingRemote=true;try{applyState(displayInline);localStorage.setItem(LOCAL_KEY,JSON.stringify(displayInline));}finally{_applyingRemote=false;}
+    }// else: the next pull applies this row (and retries the picture download); _lastAppliedUpdatedAt is left unset on purpose
     _syncDirty=newer;_pushQueued=newer;if(!newer){try{localStorage.removeItem(DIRTY_KEY);}catch(_){}}
-    if(typeof window.pixelArtCloudAcknowledged==='function')window.pixelArtCloudAcknowledged(savedRow.data.pixelArtState);
+    if(savedInline&&typeof window.pixelArtCloudAcknowledged==='function')window.pixelArtCloudAcknowledged(savedInline.pixelArtState);
     window.dispatchEvent(new Event('heartly-pet-state'));
     if(typeof refreshPtsChg==='function')refreshPtsChg();if(typeof renderTxHistory==='function')renderTxHistory();
     const balance=document.getElementById('pts-display');if(balance)balance.textContent=Math.floor(ptsVal).toLocaleString();
@@ -426,7 +464,7 @@ window.claimGameMilestones=function(game,legacy){
     if(await saveState(true)!==true)return;
     const {data,error}=await _sb.rpc('heartly_claim_game_milestones',{game_name:game,legacy_claims:legacy||{}});
     if(error){T('Milestone reward could not sync. It will be retried next time you play.');return;}
-    _applyIncoming(data.data,'game-milestone',data.updated_at);
+    await _applyIncoming(data.data,'game-milestone',data.updated_at);
     if(data.awarded)T('🏆 +'+data.awarded+' points — shared game milestone!');
   }).catch(error=>console.warn('Milestone sync:',error));
   return _milestoneQueue;

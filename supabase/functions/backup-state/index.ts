@@ -122,7 +122,37 @@ async function commitToGithub(supabase: any, snapshot: any, takenAt: string) {
     console.warn("[backup-state] GitHub commit failed:", res.status, errText);
     return { ok: false, reason: `GitHub ${res.status}` };
   }
+  // Pictures are stored once, by content hash, in Storage. Mirror any the repo doesn't have yet so a backup
+  // never depends on Storage alone. Best effort: a failure here never fails the backup itself.
+  try { await mirrorBlobs(supabase, snapshot, token); } catch (e) { console.warn("[backup-state] blob mirror failed:", (e as Error).message); }
   return { ok: true, path };
+}
+
+function collectBlobHashes(node: any, out: Set<string>) {
+  if (!node || typeof node !== "object") return;
+  if (typeof node.$blob === "string" && /^[0-9a-f]{64}$/.test(node.$blob)) { out.add(node.$blob); return; }
+  for (const v of Array.isArray(node) ? node : Object.values(node)) collectBlobHashes(v, out);
+}
+
+async function mirrorBlobs(supabase: any, snapshot: any, token: string) {
+  const hashes = new Set<string>();
+  collectBlobHashes(snapshot, hashes);
+  const base = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/blobs`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "heartly-backup-function" };
+  for (const hash of hashes) {
+    const head = await fetch(`${base}/${hash}.txt?ref=${GITHUB_BRANCH}`, { headers });
+    if (head.status === 200) continue;
+    if (head.status !== 404) { console.warn("[backup-state] blob check failed:", hash, head.status); continue; }
+    const { data: file, error } = await supabase.storage.from("heartly-media").download(`blobs/${hash}`);
+    if (error || !file) { console.warn("[backup-state] blob missing in Storage:", hash); continue; }
+    const text = await file.text();
+    const put = await fetch(`${base}/${hash}.txt`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: `Blob ${hash.slice(0, 12)}`, content: btoa(unescape(encodeURIComponent(text))), branch: GITHUB_BRANCH }),
+    });
+    if (!put.ok) console.warn("[backup-state] blob commit failed:", hash, put.status);
+  }
 }
 
 async function runBackup(supabase: any, source: string) {
