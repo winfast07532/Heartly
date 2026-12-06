@@ -72,7 +72,7 @@ function seedSurpriseCatalog(){
   SURPRISE_DEFS.forEach(def => {
     const existing = ED.surprises.find(it => it.surpriseType === def.id);
     if(!existing){
-      ED.surprises.push({ l: def.label, i: 'gift', lk: true, price: def.price, surpriseType: def.id, read: false });
+      ED.surprises.push({ id: 'surprise-' + def.id, l: def.label, i: 'gift', lk: true, price: def.price, surpriseType: def.id, read: false });
       changed = true;
     } else if(existing.l !== def.label){
       existing.l = def.label;

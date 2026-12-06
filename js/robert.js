@@ -1052,12 +1052,24 @@ const BACKUP_FN_URL = `${SUPABASE_URL}/functions/v1/backup-state`;
 
 async function _callBackupFn(body){
   const token=await window.HeartlyAuth.token();
-  const res = await fetch(BACKUP_FN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization':'Bearer '+token },
-    body: JSON.stringify(body)
-  });
-  return res.json();
+  const ctl=new AbortController();
+  const timer=setTimeout(()=>ctl.abort(),45000);
+  try{
+    const res = await fetch(BACKUP_FN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization':'Bearer '+token },
+      body: JSON.stringify(body),
+      signal: ctl.signal
+    });
+    let json=null;
+    try{ json=await res.json(); }catch(_){}
+    if(!json) return { ok:false, reason:'Backup service returned HTTP '+res.status+' with no readable response.' };
+    return json;
+  }catch(e){
+    return { ok:false, reason: e.name==='AbortError' ? 'The backup service took longer than 45 seconds to respond.' : e.message };
+  }finally{
+    clearTimeout(timer);
+  }
 }
 
 // Used by devResetLocalStorage()'s pre-reset safety net (notifications.js)
@@ -1103,7 +1115,12 @@ async function dvRenderBackups(){
   list.innerHTML = '<div style="font-size:11px;color:rgba(0,255,180,.3);text-align:center;padding:12px 0">Loading…</div>';
   try {
     const result = await _callBackupFn({ action:'list' });
-    if(!result.ok || !result.items || !result.items.length){
+    if(!result.ok){
+      list.innerHTML = '<div style="font-size:11px;color:var(--dev-red);text-align:center;padding:12px 0">Could not load backups: '+String(result.reason||'unknown error').replace(/[<>&]/g,'')+'</div>';
+      if(status) status.textContent = 'Backups unavailable';
+      return;
+    }
+    if(!result.items || !result.items.length){
       list.innerHTML = '<div style="font-size:11px;color:rgba(0,255,180,.3);text-align:center;padding:12px 0">No backups yet — tap "Backup Now" to create the first one</div>';
       if(status) status.textContent = 'No backups yet';
       return;

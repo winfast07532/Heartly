@@ -209,11 +209,13 @@ async function getDeviceRoleSubStatus(){
     if(!sub) return 'not-subscribed';
 
     const role = _pushRole();
+    const memberToken = await _pushMemberToken();
     const res = await fetch(
       `${PUSH_SUPABASE_URL}/rest/v1/push_subscriptions?select=role,endpoint&endpoint=eq.${encodeURIComponent(sub.endpoint)}`,
-      { headers: { 'apikey': PUSH_SUPABASE_KEY, 'Authorization': `Bearer ${PUSH_SUPABASE_KEY}` } }
+      { headers: { 'apikey': PUSH_SUPABASE_KEY, 'Authorization': `Bearer ${memberToken}` } }
     );
     const rows = await res.json();
+    if(!Array.isArray(rows)) return 'unknown';
     if(rows.length && rows[0].role === role) return 'subscribed';
     if(rows.length) return 'wrong-role';
     return 'not-subscribed';
