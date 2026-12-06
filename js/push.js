@@ -21,6 +21,12 @@ const PUSH_SUPABASE_KEY = 'sb_publishable_uQzy4bdgclCGitmi0lEiyw_zralr47Z';
 // device successfully subscribed.
 const VAPID_PUBLIC_KEY = 'BBpm9Y02u81fi0e2ocewdUF2TEy0cjbYMGwrYyIoNadScXirc8rjJtcOZ8rABp7H77De0Bxb4w2BOcRRGPMTBw0';
 
+// push_subscriptions is member-only (RLS: heartly_member_role()), so table calls must carry the
+// signed-in user's token. The publishable key alone is no longer accepted for that table.
+async function _pushMemberToken() {
+  return window.HeartlyAuth.token();
+}
+
 function _urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -82,12 +88,13 @@ async function subscribeToPush() {
     const json = sub.toJSON();
     const role = _pushRole();
 
+    const memberToken = await _pushMemberToken();
     const res = await fetch(`${PUSH_SUPABASE_URL}/rest/v1/push_subscriptions?on_conflict=endpoint`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'apikey': PUSH_SUPABASE_KEY,
-        'Authorization': `Bearer ${PUSH_SUPABASE_KEY}`,
+        'Authorization': `Bearer ${memberToken}`,
         'Prefer': 'resolution=merge-duplicates',
       },
       body: JSON.stringify({
