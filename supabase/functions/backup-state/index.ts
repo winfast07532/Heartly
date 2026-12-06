@@ -96,7 +96,7 @@ async function commitToGithub(supabase: any, snapshot: any, takenAt: string) {
 
   const safeName = takenAt.replace(/[:.]/g, "-");
   const path = `backups/${safeName}.json`;
-  const body = JSON.stringify({ takenAt, counts: contentCounts(snapshot), data: snapshot }, null, 2);
+  const body = JSON.stringify({ takenAt, counts: contentCounts(snapshot), data: snapshot });
   const b64 = btoa(unescape(encodeURIComponent(body)));
 
   const res = await fetch(
@@ -152,20 +152,29 @@ async function runBackup(supabase: any, source: string) {
   return { ok: true, takenAt, counts: contentCounts(row.data), github };
 }
 
+// The list view only needs counts, and a snapshot row is ~850 KB (almost all of it
+// two base64 images). Selecting just the small top-level keys through PostgREST's
+// JSON path syntax keeps each row to a few KB instead of shipping ~25 MB per call.
+const COUNT_KEYS = [
+  "ED", "ptsVal", "petState", "currentStreak", "bestStreak", "earnedAchievements",
+  "memoryJarItems", "coupleGoalsList", "dateNightIdeas", "sentLetters", "currentLoveLangs",
+  ...SHOP_FLAG_KEYS,
+];
+const LIST_SELECT = "id, taken_at, source, " + COUNT_KEYS.map((k) => `${k}:snapshot->${k}`).join(", ");
+
 async function listBackups(supabase: any) {
   const { data, error } = await supabase
     .from("couple_state_backups")
-    .select("id, taken_at, source, snapshot")
+    .select(LIST_SELECT)
     .order("taken_at", { ascending: false })
     .limit(30);
   if (error) return { ok: false, reason: error.message };
 
-  const items = (data || []).map((row: any) => ({
-    id: row.id,
-    takenAt: row.taken_at,
-    source: row.source,
-    counts: contentCounts(row.snapshot),
-  }));
+  const items = (data || []).map((row: any) => {
+    const partial: any = {};
+    for (const k of COUNT_KEYS) partial[k] = row[k];
+    return { id: row.id, takenAt: row.taken_at, source: row.source, counts: contentCounts(partial) };
+  });
   return { ok: true, items };
 }
 
