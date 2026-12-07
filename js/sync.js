@@ -48,17 +48,26 @@ async function _mergeUnsyncedLocal(remote){
     return HeartlyMerge.state(base,await Media.encodeState(rawLocal),remote);
   }catch(e){console.warn('[Heartly sync] could not merge unsynced local edits —',e);return null;}
 }
-// A failed save used to be swallowed until the next edit. Keep the pending request, retry with backoff and say so.
+// A failed save used to be swallowed until the next edit. Keep the pending request, retry with backoff and say why.
+// "Could not reach the cloud" used to be shown for every kind of failure, including server rejections and an
+// expired sign-in, which made real problems look like connection trouble. Now the message matches the cause.
+function _describeFailure(message){
+  const m=String(message||'');
+  if(m.includes('HEARTLY_REFRESH_REQUIRED'))return {kind:'refresh',text:'Please close and reopen Heartly to keep saving.'};
+  if(/sign in to heartly|jwt|not authenticated|invalid claim|token/i.test(m))return {kind:'auth',text:'Your sign-in expired. Reconnecting and retrying…'};
+  if(!m||/failed to fetch|networkerror|network request failed|load failed|timed out|aborted|offline/i.test(m))return {kind:'network',text:'Could not reach the cloud. Your changes are kept on this device and will retry.'};
+  return {kind:'server',text:'Heartly could not save just now ('+m.slice(0,90)+'). Your changes are kept on this device and will retry.'};
+}
 function _handlePushFailure(message){
+  const why=_describeFailure(message);
+  window.heartlyLastSyncError={at:Date.now(),kind:why.kind,message:String(message||'')};
   updateSyncIndicator('offline');
-  console.warn('[Heartly sync] save failed —',message);
-  _retryDelay=Math.min((_retryDelay||2500)*2,60000);
+  console.warn('[Heartly sync] save failed ('+why.kind+') —',message);
+  _retryDelay=why.kind==='auth'&&!_retryDelay?1500:Math.min((_retryDelay||2500)*2,60000);
+  if(why.kind==='auth'&&_sb)_sb.auth.refreshSession().catch(()=>{});
   clearTimeout(_retryTimer);
   _retryTimer=setTimeout(()=>{if(_syncDirty&&typeof saveState==='function')saveState(true);},_retryDelay);
-  if(typeof T==='function'&&Date.now()-_lastFailToast>60000){
-    _lastFailToast=Date.now();
-    T(String(message||'').includes('HEARTLY_REFRESH_REQUIRED')?'Please close and reopen Heartly to keep saving.':'Could not reach the cloud. Your changes are kept on this device and will retry.');
-  }
+  if(typeof T==='function'&&Date.now()-_lastFailToast>60000){_lastFailToast=Date.now();T(why.text);}
 }
 // Same-field edits from two devices are merged automatically (see state-merge.js), so a real conflict is now rare:
 // only "points already spent on another device". Never block the app or show a warning: keep a private copy of
@@ -104,7 +113,7 @@ function updateSyncIndicator(status){
   if(status === 'syncing'){
     el.title = 'Syncing...';
   } else if(status === 'offline'){
-    el.title = 'Offline / Connection issues';
+    el.title = 'Not synced' + (window.heartlyLastSyncError ? ' — ' + window.heartlyLastSyncError.kind + ': ' + window.heartlyLastSyncError.message.slice(0,120) : ' — connection issue');
   } else if(status === 'synced'){
     el.title = 'Synced';
     clearTimeout(window._syncDotTimeout);
@@ -153,7 +162,7 @@ function initSync(){
         _subscribeToRemote();
         resolve();
       }
-    }, 6000); // was 3.5s — real mobile networks + a Realtime handshake regularly exceed that
+    }, 12000); // was 3.5s, then 6s — real mobile networks + a Realtime handshake + first-time picture download exceed that
 
     _pullRemoteState(true).then(() => {
       _initialSyncCompleted = true;

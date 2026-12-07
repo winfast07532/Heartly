@@ -16,6 +16,11 @@
   let client=null;const uploaded=new Set(),memory=new Map(),hashMemo=new Map();
   let dbPromise=null;
 
+  // Nothing in here may be able to hang a sync: every device-cache and network step has a deadline.
+  const withTimeout=(promise,ms,onTimeout)=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>onTimeout?resolve(onTimeout()):reject(Error('timed out')),ms);
+    promise.then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});
+  });
   const isRef=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&typeof v.$blob==='string';
   const isBig=v=>typeof v==='string'&&v.length>=MIN_BYTES;
 
@@ -30,30 +35,30 @@
   // Device cache so a blob is downloaded at most once per device. Falls back to memory if IndexedDB is unavailable.
   function openDb(){
     if(dbPromise)return dbPromise;
-    dbPromise=new Promise(resolve=>{
+    dbPromise=withTimeout(new Promise(resolve=>{
       try{
         const req=indexedDB.open('heartly-media',1);
         req.onupgradeneeded=()=>req.result.createObjectStore('blobs');
         req.onsuccess=()=>resolve(req.result);req.onerror=()=>resolve(null);req.onblocked=()=>resolve(null);
       }catch(_){resolve(null);}
-    });
+    }),3000,()=>null);
     return dbPromise;
   }
   async function cacheGet(hash){
     if(typeof memory.get(hash)==='string')return memory.get(hash);
     const db=await openDb();if(!db)return null;
-    return new Promise(resolve=>{try{const r=db.transaction('blobs').objectStore('blobs').get(hash);r.onsuccess=()=>resolve(typeof r.result==='string'?r.result:null);r.onerror=()=>resolve(null);}catch(_){resolve(null);}});
+    return withTimeout(new Promise(resolve=>{try{const r=db.transaction('blobs').objectStore('blobs').get(hash);r.onsuccess=()=>resolve(typeof r.result==='string'?r.result:null);r.onerror=()=>resolve(null);}catch(_){resolve(null);}}),3000,()=>null);
   }
   async function cacheSet(hash,text){
     memory.set(hash,text);if(memory.size>6)memory.delete(memory.keys().next().value);
     const db=await openDb();if(!db)return;
-    await new Promise(resolve=>{try{const tx=db.transaction('blobs','readwrite');tx.objectStore('blobs').put(text,hash);tx.oncomplete=tx.onerror=tx.onabort=()=>resolve();}catch(_){resolve();}});
+    await withTimeout(new Promise(resolve=>{try{const tx=db.transaction('blobs','readwrite');tx.objectStore('blobs').put(text,hash);tx.oncomplete=tx.onerror=tx.onabort=()=>resolve();}catch(_){resolve();}}),3000,()=>undefined);
   }
 
   async function upload(hash,text){
     if(uploaded.has(hash))return;
     if(!client)throw Error('media client not attached');
-    const {error}=await client.storage.from(BUCKET).upload('blobs/'+hash,new Blob([text],{type:'text/plain'}),{contentType:'text/plain',upsert:false});
+    const {error}=await withTimeout(client.storage.from(BUCKET).upload('blobs/'+hash,new Blob([text],{type:'text/plain'}),{contentType:'text/plain',upsert:false}),30000);
     // "already exists" is success: the object is content-addressed, so it holds exactly this text.
     if(error&&!/already exists|duplicate|resource already|409/i.test(String(error.message||'')+String(error.statusCode||'')+String(error.error||'')))throw error;
     uploaded.add(hash);await cacheSet(hash,text);
@@ -61,7 +66,7 @@
   async function download(hash){
     const cached=await cacheGet(hash);if(cached!==null)return cached;
     if(!client)throw Error('media client not attached');
-    const {data,error}=await client.storage.from(BUCKET).download('blobs/'+hash);
+    const {data,error}=await withTimeout(client.storage.from(BUCKET).download('blobs/'+hash),30000);
     if(error||!data)throw Error('Could not load saved picture '+hash.slice(0,8)+': '+(error&&error.message||'missing'));
     const text=await data.text();
     if(await sha256Hex(text)!==hash)throw Error('Saved picture '+hash.slice(0,8)+' failed its integrity check');
@@ -74,10 +79,8 @@
     if(node===null||typeof node!=='object'||Array.isArray(node))return node;
     const [head,...rest]=path,keys=head==='*'?Object.keys(node):(Object.prototype.hasOwnProperty.call(node,head)?[head]:[]);
     let out=node;
-    for(const key of keys){
-      const next=await rewrite(node[key],rest,fn);
-      if(next!==node[key]){if(out===node)out={...node};out[key]=next;}
-    }
+    const results=await Promise.all(keys.map(key=>rewrite(node[key],rest,fn)));
+    keys.forEach((key,i)=>{if(results[i]!==node[key]){if(out===node)out={...node};out[key]=results[i];}});
     return out;
   }
   async function rewriteAll(state,fn){let out=state;for(const path of FIELDS)out=await rewrite(out,path,fn);return out;}
