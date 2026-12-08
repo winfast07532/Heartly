@@ -7,7 +7,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
 const PHOTO='data:image/jpeg;base64,'+'P'.repeat(540000),GRID=Buffer.alloc(350000,7).toString('base64');
 
 const mkCloud=()=>({id:'heartly-couple',data:{ptsVal:24929,petWalletTotal:-3980,petEarnedTotal:600,totalPtsEarned:78334,hasSeenWelcome:true,currentStreak:3,
-  petState:{revision:179,pet:{name:'Mochi'},owned:[]},sentLetters:[{id:'s1',title:'hi',ts:1,read:false}],ED:{notes:[],letters:[],surprises:[]}},updated_at:new Date().toISOString()});
+  petState:{revision:179,pet:{name:'Mochi'},owned:[]},shopMemoryJar:true,shopMood:true,sentLetters:[{id:'s1',title:'hi',ts:1,read:false}],ED:{notes:[{l:'n1'}],letters:[{l:'Love Letter 1'},{l:'Love Letter 2'}],surprises:[]}},updated_at:new Date().toISOString()});
 async function scenario(browser,name,seed){
   const cloud=mkCloud(),saves=[],conflicts=[];
   const ctx=await browser.newContext({viewport:{width:390,height:844}});
@@ -33,11 +33,16 @@ async function scenario(browser,name,seed){
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:9755/index.html');
   await page.evaluate(async()=>{currentUser='ana';checkAchievements=()=>{};triggerAllUIRenders=()=>{};refreshStreakUI=()=>{};await initSync();for(const id of ['LOGIN','splash','INTRO'])document.getElementById(id).style.display='none';saveState();});
-  await new Promise(r=>setTimeout(r,2500));
+  for(let i=0;i<80&&!(saves.length>0&&await page.evaluate(()=>!_isPushing&&!_pushQueued));i++)await new Promise(r=>setTimeout(r,100));
+  await new Promise(r=>setTimeout(r,800));
   const mem=await page.evaluate(()=>({pts:ptsVal,wallet:petWalletTotal}));
   console.log(name.padEnd(34),'saves',saves.length,'conflicts',JSON.stringify(conflicts),'| first next ptsVal',saves[0]&&saves[0].next_data.ptsVal,'| cloud ptsVal',cloud.data.ptsVal,'| app ptsVal',mem.pts,errors.length?errors:'');
   assert.deepEqual(conflicts,[],name+': no SAVE_CONFLICT');
   assert.equal(cloud.data.ptsVal,24929,name+': cloud points unchanged');
+  assert.equal(cloud.data.shopMemoryJar,true,name+': shop flags unchanged');
+  assert(cloud.data.sentLetters.some(x=>x.id==='s1'),name+': existing sent letter kept');
+  assert.equal(cloud.data.ED.letters.length,2,name+': library letters kept');
+  assert.equal(cloud.data.petWalletTotal,-3980,name+': pet wallet unchanged');
   assert.equal(mem.pts,24929,name+': app points unchanged');
   assert.deepEqual(errors,[],name+': no page errors');
   await ctx.close();return {conflicts,cloud,mem,saves};
@@ -51,6 +56,8 @@ async function scenario(browser,name,seed){
   await scenario(browser,'S2 flagged, stale base',d=>{const b=full(d);b.ptsVal=20000;b.petWalletTotal=-1000;b.totalPtsEarned=70000;b.petState.revision=150;return {heartly_v1:full(d),heartly_unsynced:'1',heartly_sync_base:b};});
   await scenario(browser,'S3 flagged, local lags cloud',d=>{const l=full(d);l.ptsVal=21000;l.petWalletTotal=-1000;l.petState.revision=150;const b=full(l);return {heartly_v1:l,heartly_unsynced:'1',heartly_sync_base:b};});
   await scenario(browser,'S4 flagged, default local (evicted)',d=>({heartly_unsynced:'1',heartly_sync_base:full(d)}));
+ await scenario(browser,'S6 flagged, blank local snapshot',d=>({heartly_v1:{ptsVal:0,petWalletTotal:0,sentLetters:[],ED:{notes:[],letters:[],surprises:[]},shopMemoryJar:false,shopMood:false},heartly_unsynced:'1',heartly_sync_base:full(d)}));
+ await scenario(browser,'S7 flagged, damaged local',d=>({heartly_v1:{ptsVal:-50,sentLetters:null,ED:null,shopMemoryJar:false},heartly_unsynced:'1',heartly_sync_base:full(d)}));
  // S5: a save really failed last session. The unsynced letter must survive the reload, and points must not move.
   const r5=await scenario(browser,'S5 failed save, unsynced letter',d=>{const l=full(d);l.ptsVal=21000;l.petWalletTotal=-1000;l.petState.revision=150;l.sentLetters=[{id:'s2',title:'unsent-to-cloud',ts:2,read:false},...l.sentLetters];const b=full(l);b.sentLetters=b.sentLetters.slice(1);return {heartly_v1:l,heartly_unsynced:'1',heartly_sync_base:b};});
   assert(r5.cloud.data.sentLetters.some(x=>x.id==='s2'),'S5: the unsynced letter reached the cloud');
