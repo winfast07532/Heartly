@@ -38,15 +38,38 @@ let _pushGeneration=0,_retryTimer=null,_retryDelay=0,_lastFailToast=0;
 const DIRTY_KEY='heartly_unsynced',BASE_KEY='heartly_sync_base';
 // Edits are flagged on disk too: if a save fails (offline, timeout) and the app is reloaded before it
 // retries, the next startup merges those edits into the cloud copy instead of overwriting them.
-window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}};
+window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;};
+function _flagUnsynced(){try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}}
+// Closing the app with edits not yet saved counts as unsynced work too.
+window.addEventListener('pagehide',()=>{if(_syncDirty||_pushQueued||_isPushing||_pendingStateWrite)_flagUnsynced();});
 function _persistBase(){try{localStorage.setItem(BASE_KEY,JSON.stringify(_syncBase));}catch(_){try{localStorage.removeItem(BASE_KEY);}catch(__){}}}
+// Startup recovery for content that never reached the cloud (a letter written while a save was failing, then the app
+// was reloaded). It is ADDITIVE ONLY: the cloud copy is the truth, and the only thing carried over from this device
+// is list items that exist locally but are in neither the last synced copy nor the cloud. It can never delete,
+// overwrite or change a value (points, pet, shop flags, settings), so a blank, stale or damaged local snapshot
+// cannot hurt the shared data. An earlier version merged the whole state and could do exactly that.
+const _MERGE_SKIP_LISTS=new Set(['txLog','ptsLog']);
+function _itemKey(item){return item&&typeof item==='object'&&item.id!==undefined&&item.id!==null?'id:'+item.id:'json:'+JSON.stringify(item);}
+function _additions(remoteList,localList,baseList,prepend){
+  if(!Array.isArray(remoteList)||!Array.isArray(localList))return null;
+  const known=new Set([...remoteList,...(Array.isArray(baseList)?baseList:[])].map(_itemKey));
+  const added=localList.filter(item=>item&&typeof item==='object'&&!known.has(_itemKey(item)));
+  return added.length?(prepend?[...added,...remoteList]:[...remoteList,...added]):null;
+}
 async function _mergeUnsyncedLocal(remote){
   try{
     if(localStorage.getItem(DIRTY_KEY)!=='1')return null;
-    const base=JSON.parse(localStorage.getItem(BASE_KEY)||'null'),rawLocal=JSON.parse(localStorage.getItem(LOCAL_KEY)||'null');
-    if(!base||!rawLocal)return null;
-    return HeartlyMerge.state(base,await Media.encodeState(rawLocal),remote);
-  }catch(e){console.warn('[Heartly sync] could not merge unsynced local edits —',e);return null;}
+    const base=JSON.parse(localStorage.getItem(BASE_KEY)||'null'),local=JSON.parse(localStorage.getItem(LOCAL_KEY)||'null');
+    if(!base||!local)return null;
+    let out=null;
+    const put=(target,key,list)=>{if(!list)return;if(!out)out=structuredClone(remote);(target==='ED'?(out.ED=out.ED||{}):out)[key]=list;};
+    for(const key of Object.keys(local)){
+      if(_MERGE_SKIP_LISTS.has(key)||!Array.isArray(local[key]))continue;
+      put('top',key,_additions(remote[key],local[key],base[key],key==='sentLetters'));
+    }
+    if(local.ED&&typeof local.ED==='object')for(const key of Object.keys(local.ED))put('ED',key,_additions(remote.ED&&remote.ED[key],local.ED[key],base.ED&&base.ED[key],false));
+    return out; // null when there is nothing to recover
+  }catch(e){console.warn('[Heartly sync] could not recover unsynced local edits —',e);return null;}
 }
 // A failed save used to be swallowed until the next edit. Keep the pending request, retry with backoff and say why.
 // "Could not reach the cloud" used to be shown for every kind of failure, including server rejections and an
@@ -60,6 +83,7 @@ function _describeFailure(message){
 }
 function _handlePushFailure(message){
   const why=_describeFailure(message);
+  _flagUnsynced();
   window.heartlyLastSyncError={at:Date.now(),kind:why.kind,message:String(message||'')};
   updateSyncIndicator('offline');
   console.warn('[Heartly sync] save failed ('+why.kind+') —',message);
