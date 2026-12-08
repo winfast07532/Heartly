@@ -57,6 +57,9 @@
 
   async function upload(hash,text){
     if(uploaded.has(hash))return;
+    // A blob that is in this device's cache was either uploaded or downloaded earlier, so it exists in Storage.
+    // Without this check every app launch re-uploaded ~1 MB of pictures just to be told they already exist.
+    if(await cacheGet(hash)!==null){uploaded.add(hash);return;}
     if(!client)throw Error('media client not attached');
     const {error}=await withTimeout(client.storage.from(BUCKET).upload('blobs/'+hash,new Blob([text],{type:'text/plain'}),{contentType:'text/plain',upsert:false}),30000);
     // "already exists" is success: the object is content-addressed, so it holds exactly this text.

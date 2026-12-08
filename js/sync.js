@@ -38,14 +38,26 @@ let _pushGeneration=0,_retryTimer=null,_retryDelay=0,_lastFailToast=0;
 const DIRTY_KEY='heartly_unsynced',BASE_KEY='heartly_sync_base';
 // Edits are flagged on disk too: if a save fails (offline, timeout) and the app is reloaded before it
 // retries, the next startup merges those edits into the cloud copy instead of overwriting them.
-window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}};
+window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;};
+function _flagUnsynced(){try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}}
+// Closing the app with edits not yet saved counts as unsynced work too.
+window.addEventListener('pagehide',()=>{if(_syncDirty||_pushQueued||_isPushing||_pendingStateWrite)_flagUnsynced();});
 function _persistBase(){try{localStorage.setItem(BASE_KEY,JSON.stringify(_syncBase));}catch(_){try{localStorage.removeItem(BASE_KEY);}catch(__){}}}
+// Points and pet state are owned by the server (pet purchases change them outside the normal save path), so the
+// startup merge must never turn a stale local copy into a points change. Those fields are pinned to the cloud
+// values on both sides; only genuine content edits (letters, notes, settings, ...) are carried over.
+const SERVER_OWNED_KEYS=['ptsVal','totalPtsEarned','petState','petWalletTotal','petEarnedTotal'];
+function _pinServerOwned(state,remote){
+  const out={...state};
+  for(const k of SERVER_OWNED_KEYS){if(remote[k]===undefined)delete out[k];else out[k]=remote[k];}
+  return out;
+}
 async function _mergeUnsyncedLocal(remote){
   try{
     if(localStorage.getItem(DIRTY_KEY)!=='1')return null;
     const base=JSON.parse(localStorage.getItem(BASE_KEY)||'null'),rawLocal=JSON.parse(localStorage.getItem(LOCAL_KEY)||'null');
     if(!base||!rawLocal)return null;
-    return HeartlyMerge.state(base,await Media.encodeState(rawLocal),remote);
+    return HeartlyMerge.state(_pinServerOwned(base,remote),_pinServerOwned(await Media.encodeState(rawLocal),remote),remote);
   }catch(e){console.warn('[Heartly sync] could not merge unsynced local edits —',e);return null;}
 }
 // A failed save used to be swallowed until the next edit. Keep the pending request, retry with backoff and say why.
@@ -60,6 +72,7 @@ function _describeFailure(message){
 }
 function _handlePushFailure(message){
   const why=_describeFailure(message);
+  _flagUnsynced();
   window.heartlyLastSyncError={at:Date.now(),kind:why.kind,message:String(message||'')};
   updateSyncIndicator('offline');
   console.warn('[Heartly sync] save failed ('+why.kind+') —',message);
