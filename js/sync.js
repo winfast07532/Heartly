@@ -42,7 +42,33 @@ window.heartlyMarkDirty=()=>{_syncDirty=true;_editVersion++;};
 function _flagUnsynced(){try{localStorage.setItem(DIRTY_KEY,'1');}catch(_){}}
 // Closing the app with edits not yet saved counts as unsynced work too.
 window.addEventListener('pagehide',()=>{if(_syncDirty||_pushQueued||_isPushing||_pendingStateWrite)_flagUnsynced();});
-function _persistBase(){try{localStorage.setItem(BASE_KEY,JSON.stringify(_syncBase));}catch(_){try{localStorage.removeItem(BASE_KEY);}catch(__){}}}
+// Phone browsers allow only ~5 MB of localStorage, and the shared state used to carry ~1 MB of pictures. Writes here
+// must never throw into the sync code (a full device used to turn a successful cloud save into a "could not save" error),
+// and the copies that are only a convenience (conflict archive, synced base) give way first when space runs out.
+const _DISPOSABLE_KEYS=['heartly_conflict_archive','heartly_unsynced_conflict',BASE_KEY];
+function _safeSetLocal(key,value){
+  try{localStorage.setItem(key,value);return true;}catch(_){}
+  for(const k of _DISPOSABLE_KEYS){
+    if(k===key)continue;
+    try{localStorage.removeItem(k);}catch(__){}
+    try{localStorage.setItem(key,value);return true;}catch(___){}
+  }
+  console.warn('[Heartly sync] device storage is full — could not cache',key);
+  return false;
+}
+window.heartlySafeSetLocal=_safeSetLocal;
+function _persistBase(){
+  try{
+    const json=JSON.stringify(_syncBase);
+    // The base is only used for startup recovery; skip it when it is large (an old row that still held pictures).
+    if(json.length>300000){localStorage.removeItem(BASE_KEY);return;}
+    _safeSetLocal(BASE_KEY,json);
+  }catch(_){}
+}
+// Free space left behind by older versions (full-size archives and bases written while pictures were still inline).
+(function _trimOldCaches(){
+  try{for(const k of ['heartly_conflict_archive','heartly_unsynced_conflict',BASE_KEY]){const v=localStorage.getItem(k);if(v&&v.length>300000)localStorage.removeItem(k);}}catch(_){}
+})();
 // Startup recovery for content that never reached the cloud (a letter written while a save was failing, then the app
 // was reloaded). It is ADDITIVE ONLY: the cloud copy is the truth, and the only thing carried over from this device
 // is list items that exist locally but are in neither the last synced copy nor the cloud. It can never delete,
@@ -78,6 +104,7 @@ function _describeFailure(message){
   const m=String(message||'');
   if(m.includes('HEARTLY_REFRESH_REQUIRED'))return {kind:'refresh',text:'Please close and reopen Heartly to keep saving.'};
   if(/sign in to heartly|jwt|not authenticated|invalid claim|token/i.test(m))return {kind:'auth',text:'Your sign-in expired. Reconnecting and retrying…'};
+  if(/quota/i.test(m))return {kind:'storage',text:'This device is low on storage, so Heartly could not keep a local copy. Your changes are still saved to the cloud.'};
   if(!m||/failed to fetch|networkerror|network request failed|load failed|timed out|aborted|offline/i.test(m))return {kind:'network',text:'Could not reach the cloud. Your changes are kept on this device and will retry.'};
   return {kind:'server',text:'Heartly could not save just now ('+m.slice(0,90)+'). Your changes are kept on this device and will retry.'};
 }
@@ -97,7 +124,7 @@ function _handlePushFailure(message){
 // only "points already spent on another device". Never block the app or show a warning: keep a private copy of
 // this device's unsynced state, reload the latest cloud save and carry on.
 function recoverFromSaveConflict(snapshot,message){
-  try{localStorage.setItem('heartly_conflict_archive',JSON.stringify({at:Date.now(),data:snapshot,message}));}catch(_){}
+  try{_safeSetLocal('heartly_conflict_archive',JSON.stringify({at:Date.now(),data:Media.slim(snapshot),message}));}catch(_){}
   document.getElementById('save-conflict')?.remove();
   _syncConflict=false;_pendingStateWrite=null;_pushQueued=false;
   setTimeout(async()=>{
@@ -360,7 +387,7 @@ async function _applyIncoming(dataBlob, updatedBy, updatedAt){
     window.dispatchEvent(new Event('heartly-pet-state'));
     if(!petOnly && typeof window.pixelArtCloudReceived === 'function') window.pixelArtCloudReceived(inline.pixelArtState);
     const cached=petOnly?Object.assign(JSON.parse(localStorage.getItem(LOCAL_KEY)||'{}'),{petState,petWalletTotal,petEarnedTotal,ptsVal,totalPtsEarned}):inline;
-    localStorage.setItem(LOCAL_KEY, JSON.stringify(cached));
+    _safeSetLocal(LOCAL_KEY, JSON.stringify(cached));
     if(updatedAt) _lastAppliedUpdatedAt = updatedAt;
   } catch(e){
     console.warn('[Heartly sync] failed to apply incoming state —', e);
@@ -453,7 +480,7 @@ async function pushRemoteState(stateObj){
     _syncBase=structuredClone(savedRow.data);_persistBase();_retryDelay=0;clearTimeout(_retryTimer);
     if(displayInline){
       _lastAppliedUpdatedAt=savedRow.updated_at;
-      _applyingRemote=true;try{applyState(displayInline);localStorage.setItem(LOCAL_KEY,JSON.stringify(displayInline));}finally{_applyingRemote=false;}
+      _applyingRemote=true;try{applyState(displayInline);_safeSetLocal(LOCAL_KEY,JSON.stringify(displayInline));}finally{_applyingRemote=false;}
     }// else: the next pull applies this row (and retries the picture download); _lastAppliedUpdatedAt is left unset on purpose
     _syncDirty=newer;_pushQueued=newer;if(!newer){try{localStorage.removeItem(DIRTY_KEY);}catch(_){}}
     if(savedInline&&typeof window.pixelArtCloudAcknowledged==='function')window.pixelArtCloudAcknowledged(savedInline.pixelArtState);
