@@ -112,6 +112,7 @@ function _handlePushFailure(message){
   const why=_describeFailure(message);
   _flagUnsynced();
   window.heartlyLastSyncError={at:Date.now(),kind:why.kind,message:String(message||'')};
+  if(window.heartlyDiag)window.heartlyDiag.add('sync',why.kind+': '+String(message||''));
   updateSyncIndicator('offline');
   console.warn('[Heartly sync] save failed ('+why.kind+') —',message);
   _retryDelay=why.kind==='auth'&&!_retryDelay?1500:Math.min((_retryDelay||2500)*2,60000);
