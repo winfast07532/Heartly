@@ -18,6 +18,8 @@ const VAPID_SUBJECT     = (Deno.env.get("VAPID_SUBJECT") || "mailto:heartly@exam
 
 const SUPABASE_URL              = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// Publishable (public) key: used only to validate the caller's own sign-in token, same as backup-state.
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_uQzy4bdgclCGitmi0lEiyw_zralr47Z";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,6 +44,22 @@ Deno.serve(async (req) => {
         }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    // Only signed-in Heartly members may send notifications. Before this, anyone who knew the function URL
+    // and the public key could push arbitrary text to either phone.
+    const authorization = req.headers.get("authorization") || "";
+    if (!authorization.startsWith("Bearer ")) {
+      return new Response(JSON.stringify({ error: "Sign in to send notifications." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    const userClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { headers: { Authorization: authorization } }, auth: { persistSession: false } });
+    const { data: userData, error: userError } = await userClient.auth.getUser(authorization.slice(7));
+    if (userError || !userData.user?.email_confirmed_at || userData.user.is_anonymous) {
+      return new Response(JSON.stringify({ error: "Please sign in again." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    const membership = await userClient.rpc("heartly_member_role");
+    if (membership.error || !["robert", "ana"].includes(membership.data)) {
+      return new Response(JSON.stringify({ error: "This account cannot send notifications." }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     const { role, title, body, tag } = await req.json();
