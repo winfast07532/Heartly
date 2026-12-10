@@ -1,0 +1,22 @@
+# Copy this file to .github/workflows/tests.yml to enable it.
+# Runs the browser/behaviour tests in scripts/ on every push and pull request, so a regression
+# (like a sync change that loses data) is caught before it is deployed. Nothing here ships to the app.
+name: tests
+on: [push, pull_request]
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Run every scripts/test-*.cjs
+        run: |
+          for t in scripts/test-*.cjs; do
+            echo "== $t"
+            node "$t" || exit 1
+          done

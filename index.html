@@ -1351,6 +1351,15 @@
             <div id="dv-backups-list"></div>
           </div>
 
+          <!-- Diagnostics -->
+          <div class="dv-card">
+            <div class="dv-head"><div class="dv-head-dot"></div><div class="dv-head-lbl">🩺 Diagnostics</div></div>
+            <div id="dv-diag-status" style="font-size:11px;color:var(--dev-tx2);margin-bottom:10px"></div>
+            <button class="dv-btn" style="margin-bottom:8px" onclick="dvCopyDiagnostics();R(event,this)">📋 Copy log</button>
+            <button class="dv-btn warn" style="margin-bottom:12px" onclick="dvClearDiagnostics();R(event,this)">Clear log</button>
+            <div id="dv-diag-list"></div>
+          </div>
+
           <!-- Danger zone -->
           <div class="dv-card">
             <div class="dv-head"><div class="dv-head-dot" style="background:var(--dev-red);box-shadow:0 0 8px var(--dev-red)"></div><div class="dv-head-lbl" style="color:rgba(255,79,79,.8)">Danger Zone</div></div>
@@ -2104,6 +2113,7 @@
 <script src="pixelart/core.js"></script>
 <script src="pixelart/catalog.js"></script>
 <script src="pixelart/importer.js"></script>
+<script src="js/diagnostics.js"></script>
 <script src="js/display-format.js"></script>
 <script src="js/state.js"></script>
 <script src="js/pixelart-bridge.js"></script>

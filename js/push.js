@@ -118,13 +118,15 @@ window.subscribeToPush = subscribeToPush;
 // given role. Never blocks or throws into the caller — a failed push
 // should never break the letter-send / streak-update flow it's attached to.
 function triggerPush(role, title, body, tag) {
-  fetch(`${PUSH_SUPABASE_URL}/functions/v1/send-push`, {
+  // send-push only accepts signed-in Heartly members (it used to accept anyone who had the public key).
+  Promise.resolve().then(_pushMemberToken).then(token => fetch(`${PUSH_SUPABASE_URL}/functions/v1/send-push`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${PUSH_SUPABASE_KEY}`,
+      'apikey': PUSH_SUPABASE_KEY,
+      'Authorization': `Bearer ${token}`,
     },
     body: JSON.stringify({ role, title, body, tag }),
-  }).catch(err => console.warn('[Heartly push] trigger failed —', err));
+  })).catch(err => console.warn('[Heartly push] trigger failed —', err));
 }
 window.triggerPush = triggerPush;

@@ -112,6 +112,20 @@
     return found;
   }
 
-  const api={attach(c){client=c;},encodeState,decodeState,hasInlineMedia,isRef,_test:{setCache:(h,t)=>memory.set(h,t),FIELDS}};
+  // A copy of the state without the big picture strings, for places that only need the text content
+  // (conflict archives): the pictures themselves live in Storage.
+  function slim(state){
+    const rewriteSync=(node,path)=>{
+      if(!path.length)return isBig(node)?undefined:node;
+      if(node===null||typeof node!=='object'||Array.isArray(node))return node;
+      const [head,...rest]=path,keys=head==='*'?Object.keys(node):(Object.prototype.hasOwnProperty.call(node,head)?[head]:[]);
+      let out=node;
+      for(const key of keys){const next=rewriteSync(node[key],rest);if(next!==node[key]){if(out===node)out={...node};if(next===undefined)delete out[key];else out[key]=next;}}
+      return out;
+    };
+    let out=state;for(const path of FIELDS)out=rewriteSync(out,path);return out;
+  }
+
+  const api={attach(c){client=c;},encodeState,decodeState,hasInlineMedia,isRef,slim,_test:{setCache:(h,t)=>memory.set(h,t),FIELDS}};
   if(typeof module!=='undefined')module.exports=api;else root.HeartlyMedia=api;
 })(globalThis);

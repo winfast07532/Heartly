@@ -598,6 +598,7 @@ function dvTab(id){
   if(id==='tools'){
     if(typeof dvPaRefreshList==='function') dvPaRefreshList();
     dvRenderBackups();
+    if(typeof dvRenderDiagnostics==='function') dvRenderDiagnostics();
   }
 }
 window.dvTab = dvTab;

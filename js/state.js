@@ -345,7 +345,11 @@ function saveState(immediate = false){
       // A full device cache must not prevent a valid cloud save (custom pixel
       // pictures can be larger than ordinary letters and game counters).
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
-      catch(storageError) { console.warn('Local state cache is unavailable:', storageError); }
+      catch(storageError) {
+        // Full device storage: drop the disposable copies (conflict archive, synced base) and retry once.
+        var cached = window.heartlySafeSetLocal && window.heartlySafeSetLocal(STORAGE_KEY, JSON.stringify(s));
+        if(!cached) console.warn('Local state cache is unavailable:', storageError);
+      }
       if(typeof window.pushRemoteState === 'function') return window.pushRemoteState(s);
     } catch(e){ console.warn('saveState failed:', e); }
   };

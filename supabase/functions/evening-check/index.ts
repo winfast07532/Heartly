@@ -76,8 +76,13 @@ async function markSent(supabase: any, key: string, todayStr: string) {
   await supabase.from("push_log").upsert({ key, sent_date: todayStr });
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+  // Scheduled only: the cron job sends a secret from Vault. Before this, anyone could trigger it.
+  const { data: authorized, error: authError } = await supabase.rpc("heartly_pet_cron_authorized", { candidate: req.headers.get("x-pet-cron") || "" });
+  if (authError || !authorized) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
+  }
   const { dateStr, minutesSinceMidnight } = nowParts(APP_TIMEZONE);
 
   const { data: row } = await supabase
