@@ -175,7 +175,7 @@ function renderRobAnaMessages(){
   }
   list.innerHTML = anaMessages.map((m, i)=>`
     <div class="ana-msg-row" style="animation-delay:${i*.04}s">
-      <div class="ana-msg-text">"${m.text}"</div>
+      <div class="ana-msg-text">"${esc(m.text)}"</div>
       <div class="ana-msg-meta">
         <div class="ana-msg-time">${m.at ? HeartlyFormat.dateTime(m.at) : m.time}</div>
         ${!m.read ? '<div class="ana-msg-unread">New</div>' : ''}

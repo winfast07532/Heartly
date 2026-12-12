@@ -51,7 +51,7 @@ window.doLogin = doLogin;
     if(await _orig(username)===false)return;
     if(!currentUser)return;
     // State already loaded inside doLogin — just apply everything
-    if(typeof applyTheme === 'function' && activeTheme) applyTheme(activeTheme);
+    if(typeof applyTheme === 'function' && activeTheme) applyTheme(activeTheme, null, true);
     // Sync pts display
     const el = document.getElementById('pts-display');
     if(el) el.textContent = Math.floor(ptsVal).toLocaleString();

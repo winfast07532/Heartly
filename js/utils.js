@@ -1,3 +1,10 @@
+// Escape user-typed text before it goes into an innerHTML template. Without this, text like "<b>" or "<img onerror=...>"
+// typed into a wish, goal or letter title was interpreted as HTML (and "love<you" lost the words after the "<").
+function esc(value){
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
+}
+window.esc = esc;
+
 /* ═══ NEXT LETTER DATE ═══
    Real, Dev-controlled — Robert sets goodnightLetterNextDate from the
    Dev tab. Used to be pure fake logic (`dayOfYear % 2 === 0`), which

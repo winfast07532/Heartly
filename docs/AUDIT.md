@@ -52,3 +52,27 @@ one file can silently break another, and the dangerous part is the shared-state 
   time. Only worth doing screen by screen, and only with the Phase 1 tests protecting each step.
 
 Deploy-order notes for everything pending are in `supabase/migrations/003…005` and `docs/OPERATIONS.md`.
+
+## UI checkup (December 2026)
+Method: every screen and overlay of Ana's side and Robert's Studio driven in a real browser at 360, 390, 430 and 768 px
+wide; automated checks for sideways scrolling, clipped text, off-screen elements, undersized tap targets, "undefined/NaN/
+[object Object]" text and console errors; the screenshots were then looked at by eye; a spell-check of all UI strings and
+comments; a duplicate scan of every data list (achievements, shop, themes, surprises, ...).
+
+Clean: no sideways scrolling or clipped text at any size, no console errors, no broken requests, no duplicate element ids,
+no duplicate entries in any data list (ACH_DATA 51, SHOP_ITEMS 19, SURPRISE_DEFS 15, THEMES 10).
+
+Fixed: the "<theme> applied!" toast fired on every launch and on every incoming sync (and covered the header); the Logs
+"Relationship Timeline" header wrapped mid-label; undersized tap targets (Clear all, Show all, Unlock, Enable, calendar
+arrows, delete icons); Dev shop rows had no inner padding; Dev tabs kept the old scroll position and hid the new heading;
+user-typed text was inserted as raw HTML (a wish like `<b>x</b>` was interpreted, `love<you` lost its words) at 14 places.
+
+Open (decisions or larger changes, not fixed):
+- "Points Earned" on Logs, the profile and Robert's overview shows the current balance, not the lifetime total
+  (`totalPtsEarned`), so it goes down when points are spent. Rename it or switch the number — your call.
+- Theme picking exists twice (Settings > Appearance and Shop > Themes).
+- 277 of 653 cat-shop items have auto-generated names ("Climbing tower 74", "Flowerfood 01").
+- Romanian surprise messages have no diacritics and one typo ("scrio" for "scrie-o"): `js/surprises.js`.
+- Two bottom-nav icons in Robert's Studio are the same gear (Studio and Settings); "Happy" and "Loved" moods share a heart.
+- Explore's sort chips are cut off at the right edge with no scroll hint.
+- "Push notifications off - tap to enable alerts on your iPhone" assumes an iPhone.

@@ -274,7 +274,7 @@
 }
 .rob-cal-nav {
   background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);
-  border-radius:var(--rp);padding:5px 12px;
+  border-radius:var(--rp);padding:8px 14px;min-height:36px;
   color:var(--tx2);font-size:14px;font-weight:700;
   font-family:'Nunito',sans-serif;cursor:pointer;transition:all .18s;
 }
@@ -516,7 +516,7 @@
 .dv-item-date { font-size: 10px; color: var(--dev-tx3); margin-top: 2px; }
 .dv-item-del {
   font-size: 14px; cursor: pointer; opacity: .4;
-  flex-shrink: 0; padding: 2px 4px;
+  flex-shrink: 0; padding: 8px 10px; margin: -6px -6px -6px 0;
   transition: opacity .18s;
 }
 .dv-item-del:active { opacity: 1; }

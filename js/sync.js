@@ -398,7 +398,7 @@ async function _applyIncoming(dataBlob, updatedBy, updatedAt){
   // Best-effort UI refresh so the change is visible without a manual reload
   if(typeof refreshStreakUI === 'function') refreshStreakUI();
   if(typeof refreshPtsChg === 'function') refreshPtsChg();
-  if(typeof applyTheme === 'function' && typeof activeTheme !== 'undefined' && activeTheme) applyTheme(activeTheme);
+  if(typeof applyTheme === 'function' && typeof activeTheme !== 'undefined' && activeTheme) applyTheme(activeTheme, null, true);
   const el = document.getElementById('pts-display');
   if(el && typeof ptsVal !== 'undefined') el.textContent = Math.floor(ptsVal).toLocaleString();
 

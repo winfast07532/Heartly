@@ -100,7 +100,7 @@ function renderWishList(){
     <div class="wish-item ${w.status==='done'?'done':''}" style="animation-delay:${i*.04}s">
       <div class="wish-item-ico">${w.ico||'✨'}</div>
       <div class="wish-item-info">
-        <div class="wish-item-text">${w.text}</div>
+        <div class="wish-item-text">${esc(w.text)}</div>
         <div class="wish-item-cat">${w.cat||'Wish'}</div>
       </div>
       ${w.status==='planned'?'<div class="wish-item-status planned">📌 Planned</div>':''}
@@ -147,7 +147,7 @@ function renderRobWishList(){
     <div class="wish-item ${w.status==='done'?'done':''}" style="animation-delay:${i*.04}s">
       <div class="wish-item-ico">${w.ico||'✨'}</div>
       <div class="wish-item-info">
-        <div class="wish-item-text">${w.text}</div>
+        <div class="wish-item-text">${esc(w.text)}</div>
         <div class="wish-item-cat">${w.cat||'Wish'}</div>
       </div>
       <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
@@ -195,7 +195,7 @@ function renderRobOwnWishList(){
   list.innerHTML = robertWishList.map((w,i)=>`
     <div class="dv-item-row">
       <div class="dv-item-body">
-        <div class="dv-item-text">${w.text}</div>
+        <div class="dv-item-text">${esc(w.text)}</div>
       </div>
       <div class="dv-item-del" onclick="robertWishList.splice(${i},1);renderRobOwnWishList();saveState()">🗑</div>
     </div>`).join('');
@@ -231,7 +231,7 @@ function renderSuggestionList(){
     <div style="display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05);animation:fadeUp .25s ease ${i*.04}s both">
       <div style="font-size:18px;flex-shrink:0">💬</div>
       <div style="flex:1;min-width:0">
-        <div style="font-size:12px;font-weight:700;color:#fff;line-height:1.45">${s.text}</div>
+        <div style="font-size:12px;font-weight:700;color:#fff;line-height:1.45">${esc(s.text)}</div>
         <div style="font-size:10px;color:var(--tx3);margin-top:2px">${s.date}</div>
       </div>
       <div style="font-size:9px;font-weight:800;color:${s.seen?'rgba(110,232,180,.7)':'rgba(245,200,112,.7)'};flex-shrink:0">${s.seen?'Seen':'Sent'}</div>
@@ -274,7 +274,7 @@ function renderRobSuggestions(){
       <div style="display:flex;align-items:flex-start;gap:10px">
         <div style="font-size:18px;flex-shrink:0;margin-top:1px">💬</div>
         <div style="flex:1;min-width:0">
-          <div style="font-size:12px;font-weight:700;color:${s.seen ? 'rgba(255,255,255,.65)' : '#fff'};line-height:1.5;margin-bottom:4px">${s.text}</div>
+          <div style="font-size:12px;font-weight:700;color:${s.seen ? 'rgba(255,255,255,.65)' : '#fff'};line-height:1.5;margin-bottom:4px">${esc(s.text)}</div>
           <div style="font-size:10px;color:rgba(0,255,180,.4);font-weight:700">${s.date}</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end;flex-shrink:0">

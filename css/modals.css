@@ -126,7 +126,7 @@
 .np-badge{font-size:10px;font-weight:800;border-radius:var(--rp);padding:3px 10px;border:1px solid transparent;transition:all .25s ease;}
 .np-badge.is-unread{color:var(--rose-b);background:rgba(224,85,120,.18);border-color:rgba(224,85,120,.3);}
 .np-badge.is-read{color:var(--mint);background:rgba(110,232,180,.12);border-color:rgba(110,232,180,.25);}
-.np-clear{font-size:11px;font-weight:700;color:var(--tx3);cursor:pointer;transition:color .2s}
+.np-clear{font-size:11px;font-weight:700;color:var(--tx3);cursor:pointer;transition:color .2s;padding:12px 10px;margin:-12px -10px}
 .np-clear:hover{color:var(--rose-b)}
 .ni{display:flex;align-items:center;gap:12px;padding:12px 13px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);border-radius:var(--r2);margin-bottom:9px;cursor:pointer;transition:all .22s;animation:slideDown .3s ease both;position:relative;overflow:hidden;}
 .ni:last-child{margin-bottom:0}

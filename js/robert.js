@@ -310,7 +310,7 @@ function renderSentLetters(){
     const plainBody = (l.body||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
     return `<div class="sent-item" style="animation-delay:${i*.04}s" onclick="${onclick}">
       <div class="sent-item-head">
-        <div class="sent-item-title"><span>${typeIcon[l.type]||'💌'}</span> <span data-no-iconify>${l.title}</span></div>
+        <div class="sent-item-title"><span>${typeIcon[l.type]||'💌'}</span> <span data-no-iconify>${esc(l.title)}</span></div>
         <div class="sent-item-date">${l.date}</div>
       </div>
       <div class="sent-item-preview" data-no-iconify>"${plainBody.substring(0,80)}${plainBody.length>80?'…':''}"</div>
@@ -584,6 +584,7 @@ function _toDateStrFromParts(y, m, d){
 
 // ── SUB-TAB NAVIGATION ──────────────────────────────────────
 function dvTab(id){
+  const dvScroller=document.getElementById('rob-scroll'); if(dvScroller) dvScroller.scrollTop=0; // new tab starts at its heading, not under the sticky tab bar
   document.querySelectorAll('.dv-pane').forEach(p=>p.style.display='none');
   document.querySelectorAll('#dv-tabs .dv-tab-btn').forEach(b=>b.classList.remove('on'));
   const pane = document.getElementById('dv-'+id);
@@ -880,7 +881,7 @@ function dvRenderMemoryList(){
   if(!list) return;
   list.innerHTML = memoryJarItems.length
     ? memoryJarItems.map((m,i)=>`<div class="dv-item-row">
-        <div class="dv-item-body"><div class="dv-item-text">${m.text}</div><div class="dv-item-date">${m.date}</div></div>
+        <div class="dv-item-body"><div class="dv-item-text">${esc(m.text)}</div><div class="dv-item-date">${esc(m.date)}</div></div>
         <div class="dv-item-del" onclick="memoryJarItems.splice(${i},1);dvRenderMemoryList();saveState()">🗑</div>
       </div>`).join('')
     : '<div style="font-size:11px;color:rgba(0,255,180,.25);text-align:center;padding:12px 0">No memories yet</div>';
@@ -926,7 +927,7 @@ function dvRenderGoalsList(){
   if(!list) return;
   list.innerHTML = coupleGoalsList.length
     ? coupleGoalsList.map((g,i)=>`<div class="dv-item-row">
-        <div class="dv-item-body"><div class="dv-item-text" style="${g.done?'text-decoration:line-through;opacity:.5':''}">${g.text}</div></div>
+        <div class="dv-item-body"><div class="dv-item-text" style="${g.done?'text-decoration:line-through;opacity:.5':''}">${esc(g.text)}</div></div>
         <div class="dv-item-del" onclick="coupleGoalsList.splice(${i},1);dvRenderGoalsList();saveState()">🗑</div>
       </div>`).join('')
     : '<div style="font-size:11px;color:rgba(0,255,180,.25);text-align:center;padding:12px 0">No goals yet</div>';
@@ -950,7 +951,7 @@ function dvRenderDateNightList(){
   if(!list) return;
   list.innerHTML = dateNightIdeas.length
     ? dateNightIdeas.map((d,i)=>`<div class="dv-item-row">
-        <div class="dv-item-body"><div class="dv-item-text">${d}</div></div>
+        <div class="dv-item-body"><div class="dv-item-text">${esc(d)}</div></div>
         <div class="dv-item-del" onclick="dateNightIdeas.splice(${i},1);dvRenderDateNightList();saveState()">🗑</div>
       </div>`).join('')
     : '<div style="font-size:11px;color:rgba(0,255,180,.25);text-align:center;padding:12px 0">No ideas yet</div>';

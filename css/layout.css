@@ -357,7 +357,7 @@ html.theme-royal .str-num{text-shadow:0 0 20px rgba(107,112,224,.5)}
   white-space:nowrap;
 }
 .shop-unlock-btn{
-  font-size:10px;font-weight:800;border-radius:var(--rp);padding:5px 12px;
+  font-size:10px;font-weight:800;border-radius:var(--rp);padding:8px 14px;min-height:32px;
   background:rgba(245,200,112,.1);border:1px solid rgba(245,200,112,.28);
   color:var(--gold);font-family:'Nunito',sans-serif;cursor:pointer;
   transition:all .18s;white-space:nowrap;
