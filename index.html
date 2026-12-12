@@ -724,7 +724,7 @@
         <div class="C" style="animation-delay:.12s">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
             <div class="slbl" style="margin-bottom:0">Transaction History</div>
-            <div style="font-size:10px;font-weight:700;color:var(--tx3);cursor:pointer" onclick="toggleTxHistory()">Show all ↓</div>
+            <div style="font-size:10px;font-weight:700;color:var(--tx3);cursor:pointer;padding:12px 10px;margin:-12px -10px" onclick="toggleTxHistory()">Show all ↓</div>
           </div>
           <div class="tx-list" id="tx-list">
             <!-- Rendered by renderTxHistory() from real txLog data -->
@@ -791,9 +791,9 @@
 
         <!-- Relationship Timeline -->
         <div class="C" style="animation-delay:.15s">
-          <div class="slbl" style="display:flex;align-items:center;justify-content:space-between">
-            <span>Relationship Timeline</span>
-            <span id="tl-anchor-sub" style="font-size:10px;font-weight:700;color:var(--tx3)"></span>
+          <div class="slbl" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px">
+            <span style="white-space:nowrap">Relationship Timeline</span>
+            <span id="tl-anchor-sub" style="font-size:10px;font-weight:700;color:var(--tx3);white-space:nowrap"></span>
           </div>
           <div class="timeline" id="timeline-list"></div>
         </div>

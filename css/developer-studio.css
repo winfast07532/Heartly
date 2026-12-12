@@ -24,3 +24,6 @@
 #ROBERT .rob-tab.on{box-shadow:inset 0 2px #83d8c6}
 #ROBERT .rob-topbar-ana-btn{background:#20333e;border-color:#38505e}
 #ROBERT .rob-topbar-ana-lbl{color:#a9e7d9}
+
+/* Dev shop rows: content was flush against the row border */
+#ROBERT #dv-shop-list .dv-toggle-row{padding:12px 12px}

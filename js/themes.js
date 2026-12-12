@@ -106,7 +106,8 @@ var THEMES = {
 
 activeTheme = 'rose'; // already declared above
 
-function applyTheme(id, el){
+// `silent` is for restoring the saved theme (login, incoming sync): it must not announce itself as if you just picked it.
+function applyTheme(id, el, silent){
   const theme = THEMES[id];
   if(!theme) return;
 
@@ -122,7 +123,7 @@ function applyTheme(id, el){
     // Hide pts badge on the card
     const ptsBadge = document.getElementById('tpts-'+id);
     if(ptsBadge) ptsBadge.style.display='none';
-  } else {
+  } else if(!silent){
     T('🎨 '+theme.name+' applied!');
   }
 
@@ -620,7 +621,7 @@ function renderRobMemoryJar(){
         <div style="display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)">
           <div style="font-size:16px">🫙</div>
           <div style="flex:1">
-            <div style="font-size:12px;font-weight:700;color:#fff;line-height:1.4">${m.text}</div>
+            <div style="font-size:12px;font-weight:700;color:#fff;line-height:1.4">${esc(m.text)}</div>
             <div style="font-size:10px;color:var(--tx3);margin-top:2px">${m.date}</div>
           </div>
           <button class="dev-btn del rw" onclick="memoryJarItems.splice(${i},1);renderRobMemoryJar();saveState();R(event,this)">🗑️</button>
@@ -1124,7 +1125,7 @@ function renderCoupleGoalsCard(){
           <div style="width:18px;height:18px;border-radius:50%;border:2px solid rgba(224,85,120,.35);display:flex;align-items:center;justify-content:center;flex-shrink:0;background:${g.done?'rgba(224,85,120,.3)':'transparent'}">
             ${g.done?'<div style="width:8px;height:8px;background:var(--rose-b);border-radius:50%"></div>':''}
           </div>
-          <span style="font-size:12px;color:${g.done?'var(--tx3)':'var(--tx2)'};text-decoration:${g.done?'line-through':'none'}">${g.text}</span>
+          <span style="font-size:12px;color:${g.done?'var(--tx3)':'var(--tx2)'};text-decoration:${g.done?'line-through':'none'}">${esc(g.text)}</span>
         </div>`).join('')}
     </div>` : null;
 
@@ -1150,7 +1151,7 @@ function openCoupleGoalsAdmin(){
   _shopModal('couple-goals-modal','💑 Couple Goals',`
     <div style="display:flex;flex-direction:column;gap:12px">
       <div id="cg-list" style="display:flex;flex-direction:column;gap:8px;max-height:200px;overflow-y:auto">
-        ${coupleGoalsList.map((g,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:10px"><span style="flex:1;font-size:12px;color:#fff">${g.text}</span><button class="dev-btn del rw" onclick="coupleGoalsList.splice(${i},1);document.getElementById('couple-goals-modal').remove();openCoupleGoalsAdmin();R(event,this)">🗑️</button></div>`).join('') || '<div style="font-size:12px;color:var(--tx3);text-align:center;padding:8px">No goals yet</div>'}
+        ${coupleGoalsList.map((g,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:10px"><span style="flex:1;font-size:12px;color:#fff">${esc(g.text)}</span><button class="dev-btn del rw" onclick="coupleGoalsList.splice(${i},1);document.getElementById('couple-goals-modal').remove();openCoupleGoalsAdmin();R(event,this)">🗑️</button></div>`).join('') || '<div style="font-size:12px;color:var(--tx3);text-align:center;padding:8px">No goals yet</div>'}
       </div>
       <input id="cg-input" placeholder="Add a goal..." style="width:100%;padding:12px 14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:12px;color:#fff;font-size:14px;font-family:inherit;box-sizing:border-box">
       <button onclick="addCoupleGoal()" class="shop-unlock-btn rw" style="width:100%;padding:14px;font-size:14px">Add Goal</button>
@@ -1196,7 +1197,7 @@ function openDateNightAdmin(){
   _shopModal('date-night-modal','🎲 Date Night Picker',`
     <div style="display:flex;flex-direction:column;gap:12px">
       <div id="dn-list" style="display:flex;flex-direction:column;gap:8px;max-height:180px;overflow-y:auto">
-        ${dateNightIdeas.map((d,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:10px"><span style="flex:1;font-size:12px;color:#fff">${d}</span><button class="dev-btn del rw" onclick="dateNightIdeas.splice(${i},1);document.getElementById('date-night-modal').remove();openDateNightAdmin();R(event,this)">🗑️</button></div>`).join('') || '<div style="font-size:12px;color:var(--tx3);text-align:center;padding:8px">No ideas yet</div>'}
+        ${dateNightIdeas.map((d,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:10px"><span style="flex:1;font-size:12px;color:#fff">${esc(d)}</span><button class="dev-btn del rw" onclick="dateNightIdeas.splice(${i},1);document.getElementById('date-night-modal').remove();openDateNightAdmin();R(event,this)">🗑️</button></div>`).join('') || '<div style="font-size:12px;color:var(--tx3);text-align:center;padding:8px">No ideas yet</div>'}
       </div>
       <input id="dn-input" placeholder="Add a date idea..." style="width:100%;padding:12px 14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:12px;color:#fff;font-size:14px;font-family:inherit;box-sizing:border-box">
       <button onclick="addDateNightIdea()" class="shop-unlock-btn rw" style="width:100%;padding:14px;font-size:14px">Add Idea</button>
