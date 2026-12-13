@@ -362,8 +362,11 @@ function loadLoveLanguages() {
   // This just fills in sensible defaults the very first time a couple
   // uses the app, when there's genuinely nothing to load yet.
   if(!currentLoveLangs || !currentLoveLangs.length){
-    currentLoveLangs = LOVE_LANGUAGES.map(l => ({...l, value: l.default}));
-    saveLoveLanguages();
+    // Creating and saving the defaults before the cloud copy has loaded made every device append another set of
+    // five on top of the real list (it had reached 60 entries). Wait until the cloud state is confirmed.
+    var cloudKnown = !(typeof _realDataConfirmed !== 'undefined' && !_realDataConfirmed);
+    currentLoveLangs = LOVE_LANGUAGES.map(l => ({...l, id: loveLangId(l.name), value: l.default}));
+    if(cloudKnown) saveLoveLanguages();
   }
 }
 
