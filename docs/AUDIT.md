@@ -76,3 +76,16 @@ Open (decisions or larger changes, not fixed):
 - Two bottom-nav icons in Robert's Studio are the same gear (Studio and Settings); "Happy" and "Loved" moods share a heart.
 - Explore's sort chips are cut off at the right edge with no scroll hint.
 - "Push notifications off - tap to enable alerts on your iPhone" assumes an iPhone.
+
+## Follow-up (love languages, flicker)
+- **Love languages were duplicated in the cloud: 60 entries, 12 copies of the same 5**, growing by 5 at a time (50 → 55 →
+  60 across recent backups). Cause: opening the profile before the cloud state had loaded found an empty list, created the
+  5 defaults and saved them, and the sync merge appended them to the real list (items had no id, so identical items were
+  counted, not merged). Fixed: ids on the items, defaults are only saved once the cloud state is confirmed, and every
+  incoming state is de-duplicated (keeping a value you edited). The first save after the update replaces the bloated list;
+  checked against the real merge function with the live data (60 → 5). No other list in the cloud has duplicates.
+- **Recent-transactions flicker:** the list was rebuilt (replaying its entry animation) after every save, and saves arrive
+  about once a second while a Color-by-Number game is being played (the game saves on each commit; one iPhone sent 214
+  saves in 3.4 minutes). It now rebuilds only when its contents change.
+- Not changed: how often the game saves. Batching those saves would cut server calls but widens the window where a closed
+  app loses colouring progress, so it is a separate decision.

@@ -76,6 +76,11 @@ function addTxItem(icon, title, dateLabelIgnored, amt, type){
 function renderTxHistory(){
   const list = document.getElementById('tx-list');
   if(!list) return;
+  // Every cloud save calls this. Rebuilding the list replays each row's entry animation, so with saves arriving
+  // about once a second the list flickered. Rebuild only when the rows (or the "x min ago" text) actually changed.
+  const sig = txLog.map(function(tx){ return [tx.ts, tx.type, tx.icon, tx.title, tx.amt].join('|'); }).join('\n') + '#' + Math.floor(Date.now() / 60000);
+  if(list.dataset.txSig === sig) return;
+  list.dataset.txSig = sig;
   if(!txLog.length){
     list.innerHTML = '<div style="text-align:center;padding:16px 0;font-size:12px;color:var(--tx3)">No transactions yet — read a letter or play a game to start earning 💕</div>';
     refreshTxCollapse();

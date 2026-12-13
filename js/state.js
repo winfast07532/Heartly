@@ -119,6 +119,30 @@ var streakShieldUsedDate = null; // ISO date string — shield used once per wee
 // display" (see loadLoveLanguages in js/profile.js).
 var currentLoveLangs = [];
 
+// One entry per love language, with a stable id so two devices that both create the defaults produce the same item.
+// When there are copies, prefer one the user actually changed (value differs from the default).
+function loveLangId(name){
+  return 'll-' + String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function dedupeLoveLangs(list){
+  if(!Array.isArray(list)) return { list: list, removed: 0 };
+  var byName = {}, order = [], kept = [];
+  list.forEach(function(item){
+    if(!item || typeof item !== 'object' || typeof item.name !== 'string'){ kept.push(item); return; }
+    var current = byName[item.name];
+    if(!current){ byName[item.name] = item; order.push(item.name); }
+    else if(current.value === current.default && item.value !== item.default){ byName[item.name] = item; }
+  });
+  order.forEach(function(name){
+    var item = byName[name];
+    kept.push(item.id ? item : Object.assign({ id: loveLangId(name) }, item));
+  });
+  return { list: kept, removed: list.length - kept.length };
+}
+window.dedupeLoveLangs = dedupeLoveLangs;
+window.loveLangId = loveLangId;
+
+
 // Explore sort
 var exploreSort = 'default'; // 'default' | 'newest' | 'oldest' | 'points'
 
@@ -436,7 +460,13 @@ function applyState(s){
     if(s.favourites               !== undefined) favourites               = s.favourites;
     if(s.ptsLog                   !== undefined) ptsLog                   = s.ptsLog;
     if(s.sentLetters              !== undefined) sentLetters              = s.sentLetters;
-    if(s.currentLoveLangs         !== undefined) currentLoveLangs         = s.currentLoveLangs;
+    if(s.currentLoveLangs         !== undefined){
+      // The cloud copy had grown to 60 entries (12 copies of the 5 languages). Keep one per language, and when that
+      // removed anything, save so the cleaned list replaces the bloated one everywhere.
+      var llClean = dedupeLoveLangs(s.currentLoveLangs);
+      currentLoveLangs = llClean.list;
+      if(llClean.removed) setTimeout(function(){ if(typeof saveState === 'function') saveState(); }, 700);
+    }
     if(s.loveblastOwnedCosmetics  !== undefined) loveblastOwnedCosmetics  = s.loveblastOwnedCosmetics;
     if(s.loveblastEquippedColor   !== undefined) loveblastEquippedColor   = s.loveblastEquippedColor;
     if(s.loveblastEquippedShape   !== undefined) loveblastEquippedShape   = s.loveblastEquippedShape;
